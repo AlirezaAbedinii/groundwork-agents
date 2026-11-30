@@ -34,6 +34,7 @@ POLICY = {
     "list_sources": McpToolPolicy(owners=RESEARCH, rate_limit=3),
 }
 CHUNK = "FERRY-429 — Rate Limit Exceeded. The response includes a Retry-After header. " * 12
+ANSWER = "FERRY-429 means the client exceeded its submission quota [1]; retry after the header's delay [2]. " * 8
 
 
 @pytest.fixture(scope="module")
@@ -61,8 +62,35 @@ def rag_documents() -> list[dict]:
 
 
 @pytest.fixture()
-def rag_server(server_module, rag_requests, rag_documents):
-    """The real server over a fake RAG API: search answers, ask is keyless (503), documents list."""
+def rag_can_answer() -> dict:
+    """Whether the fake RAG API answers /v1/ask; it is keyless (503) unless a test turns this on."""
+    return {"on": False}
+
+
+def answered(question: str) -> dict:
+    """A /v1/ask response: the answer, two citations and the five contexts it came from."""
+    contexts = [
+        {
+            "chunk_id": f"5be80d6a91c2f4{n:02d}",
+            "text": CHUNK,
+            "score": 0.97 - n / 100,
+            "metadata": {"source_file": "05-rate-limits.md", "section_heading": "Limits", "ordinal": n},
+        }
+        for n in range(5)
+    ]
+    citations = [
+        {"index": n + 1, "resolved": True, "chunk_id": c["chunk_id"], "source_file": "05-rate-limits.md",
+         "section_heading": "Limits", "supported": True}
+        for n, c in enumerate(contexts[:2])
+    ]
+    return {"question": question, "answer": ANSWER, "mode": "hybrid", "refused": False, "confidence": 0.81,
+            "citations": citations, "contexts": contexts, "cost_usd": 0.000261}
+
+
+@pytest.fixture()
+def rag_server(server_module, rag_requests, rag_documents, rag_can_answer):
+    """The real server over a fake RAG API: search answers, ask is keyless (503) unless
+    rag_can_answer is on, documents list."""
 
     def fake_rag(request: httpx.Request) -> httpx.Response:
         rag_requests.append(request)
@@ -79,6 +107,8 @@ def rag_server(server_module, rag_requests, rag_documents):
                 for n in range(body["top_k"])
             ]
             return httpx.Response(200, json={"query": body["query"], "mode": "hybrid", "hits": hits})
+        if request.url.path == "/v1/ask" and rag_can_answer["on"]:
+            return httpx.Response(200, json=answered(json.loads(request.content)["question"]))
         if request.url.path == "/v1/ask":
             return httpx.Response(503, json={"detail": "Missing required configuration: OPENAI_API_KEY."})
         if request.url.path == "/v1/documents":
@@ -215,3 +245,20 @@ def test_a_long_source_list_reaches_the_model_whole_as_counts_per_directory(rag_
     listed = seen["content"]
     assert listed["truncated"]["of"] == 225 and len(listed["directories"]) == 9
     assert listed["total_chunks"] == 450
+
+
+def test_an_answer_reaches_the_model_whole_with_the_passages_behind_it(rag_server, rag_can_answer):
+    rag_can_answer["on"] = True
+    registry, store = registry_for(rag_server, RAG_MCP_POLICY)  # the agent's own policy: 8000 chars for ask
+
+    text, seen = seen_by_the_model(registry, "rag_ask", {"question": "What does FERRY-429 mean?"})
+
+    assert len(text) <= RAG_MCP_POLICY["ask"].result_budget_chars
+    assert seen == store.records[0].output  # nothing was cut on the way
+    result = seen["content"]
+    assert (result["answer"], result["refused"]) == (ANSWER, False)
+    assert [c["index"] for c in result["citations"]] == [1, 2]
+    passages = result["passages"]
+    assert [p["chunk_id"] for p in passages] == [f"5be80d6a91c2f4{n:02d}" for n in range(5)]
+    assert passages[0]["complete"] and passages[0]["text"] == CHUNK
+    assert all(p["text"] and p["text"] in CHUNK for p in passages)

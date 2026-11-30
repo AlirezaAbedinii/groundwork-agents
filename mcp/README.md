@@ -13,13 +13,14 @@ All three are read-only.
 | Tool | RAG endpoint | Returns |
 |---|---|---|
 | `search(query, top_k=3, mode=None)` | `POST /v1/search` | The best-matching passages, up to 8: source file, section, score, the text, and whether the text is the whole passage. Retrieval only, so it needs no generation key. |
-| `ask(question, mode=None, top_k=None)` | `POST /v1/ask` | A grounded answer with `[n]` citations, a confidence score and the request's cost. Needs the RAG service's generation key. |
+| `ask(question, mode=None, top_k=None)` | `POST /v1/ask` | A grounded answer with `[n]` citations, a confidence score, the request's cost and the passages the answer was written from. Needs the RAG service's generation key. |
 | `list_sources(prefix=None)` | `GET /v1/documents` | The indexed documents (those whose path starts with `prefix`) with their chunk counts. |
 
 `mode` is `hybrid` (keywords and meaning, reranked) or `dense` (meaning only);
 left out, the RAG service's default applies. The agent shows its model up to
-4000 characters of each tool's JSON, and `search` and `list_sources` size their
-results to 3600 (`tool_models.py`), so they arrive whole:
+4000 characters of `search`'s and `list_sources`'s JSON and 8000 of `ask`'s, and
+the server sizes their results to 3600 and 7600 (`tool_models.py`), so they
+arrive whole:
 
 - `search` fills hits in rank order with whole passages while the result fits.
   Each hit after that gets an equal share of what is left, filled with the
@@ -33,7 +34,11 @@ results to 3600 (`tool_models.py`), so they arrive whole:
   count of documents and chunks per directory, then the first documents and
   `truncated: {"shown", "of"}`; a directory is a `prefix` that lists its
   documents.
-- `ask` leaves out the passages it answered from.
+- `ask` keeps its answer and citations whole and adds the passages it was
+  written from (the RAG API's retrieved contexts), best first, fitted into what
+  is left the way `search` fits hits. The answer summarises them and can leave a
+  point out, so the passages are what a caller quotes from. A refusal carries
+  none.
 
 The evaluation measures `search`'s results with this same code: see "What MCP
 search returns to an agent" in [`eval/reports/rag.md`](../eval/reports/rag.md).

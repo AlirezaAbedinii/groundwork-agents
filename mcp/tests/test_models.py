@@ -1,6 +1,6 @@
 """The SDK import isn't shadowed, and tool results are sized for the agent loop.
 
-``fit_hits`` and ``fit_sources`` take the RAG API's dicts and return what the
+``fit_hits``, ``fit_ask`` and ``fit_sources`` take the RAG API's dicts and return what the
 tools send. Sizes are measured the way the agent loop measures them: the JSON of
 the result as ``json.dumps`` writes it, every non-ASCII character as six.
 """
@@ -11,15 +11,16 @@ from pathlib import Path
 import pytest
 
 from tool_models import (
+    ASK_RESULT_BUDGET_CHARS,
     DEFAULT_TOP_K,
     MAX_TOP_K,
     QUERY_ECHO_CHARS,
     RESULT_BUDGET_CHARS,
     AskResult,
-    Citation,
     SearchResult,
     SourcesResult,
     excerpt,
+    fit_ask,
     fit_hits,
     fit_sources,
     query_terms,
@@ -173,28 +174,114 @@ def test_metadata_too_long_for_every_hit_drops_hits_from_the_end():
     assert [h["chunk_id"] for h in fitted["hits"]] == ["a3f9c2e17b4d8e00"]
 
 
-def test_ask_result_with_five_citations_leaves_room_for_the_answer():
+# --- ask ----------------------------------------------------------------------------
+
+AGENT_ASK_BUDGET_CHARS = 8000  # the agent loop's budget for ask (RAG_ASK_RESULT_BUDGET_CHARS)
+
+
+def context(n: int, text: str, heading: str = "", path: str = "04-error-codes.md") -> dict:
+    """One retrieved context as the RAG API's /v1/ask sends it."""
+    return {
+        "chunk_id": f"9d2b7c5e0f1a48{n:02d}",
+        "text": text,
+        "score": 1 / (61 + n),
+        "metadata": {"source_file": path, "section_heading": heading, "ordinal": n},
+    }
+
+
+def answered(answer: str, contexts: list[dict], refused: bool = False) -> dict:
+    """A /v1/ask response: five citations (none when refused) and its contexts."""
     citations = [
-        Citation(
-            index=n,
-            chunk_id="9d2b7c5e0f1a4836",
-            source_file="03-configuration.md",
-            section_heading=heading,
-            supported=True,
-        )
+        {
+            "index": n,
+            "resolved": True,
+            "chunk_id": "9d2b7c5e0f1a4836",
+            "source_file": "03-configuration.md",
+            "section_heading": heading,
+            "supported": True,
+        }
         for n, heading in enumerate(HEADINGS, start=1)
     ]
-    result = AskResult(
-        answer="",
-        refused=False,
-        confidence=0.8123456789012345,
-        citations=citations,
-        cost_usd=0.000261,
-    )
+    return {
+        "question": WORST_QUERY,
+        "answer": answer,
+        "refused": refused,
+        "confidence": 0.8123456789012345,
+        "citations": [] if refused else citations,
+        "contexts": contexts,
+        "cost_usd": 0.000261,
+        "usage": {"prompt_tokens": 1450, "completion_tokens": 72, "total_tokens": 1522},
+    }
 
-    # The answer's length is up to the generator; five citations must leave it
-    # a thousand characters of the budget.
-    assert RESULT_BUDGET_CHARS - size(result.model_dump(mode="json")) >= 1000
+
+def sized_text(chars: int, heading: str, path: str) -> str:
+    """ASCII text that makes its passage ``chars`` characters of JSON."""
+    empty = {"chunk_id": "9d2b7c5e0f1a4800", "source_file": path, "section_heading": heading}
+    empty |= {"score": 1 / 61, "complete": True, "text": ""}
+    return ("Ferry retries a job with backoff. " * 60)[: chars - size(empty)]
+
+
+def test_five_long_passages_arrive_whole_beside_the_longest_answer_recorded():
+    # Sized from the public docs corpus: a passage is at most about 1040 characters of
+    # JSON at the 90th percentile; the longest answer with citations recorded was
+    # about 2000.
+    texts = [sized_text(1040, HEADINGS[0], WORST_PATH) for _ in range(5)]
+    contexts = [context(n, text, HEADINGS[0], WORST_PATH) for n, text in enumerate(texts)]
+    rag = answered("", contexts)
+    base = size(AskResult.model_validate(rag | {"passages": []}).model_dump(mode="json"))
+    rag["answer"] = "x" * (2000 - base)
+
+    sent = fit_ask(WORST_QUERY, rag)
+
+    assert sent == AskResult.model_validate(sent).model_dump(mode="json")
+    assert [p["complete"] for p in sent["passages"]] == [True] * 5
+    assert [p["text"] for p in sent["passages"]] == texts
+    assert size(sent) <= ASK_RESULT_BUDGET_CHARS
+    assert loop_view(sent) <= AGENT_ASK_BUDGET_CHARS
+
+
+@pytest.mark.parametrize("top_k", [1, 5, 10, 20])
+def test_an_ask_result_never_exceeds_its_budget(top_k):
+    contexts = [context(n, WORST_TEXT, HEADINGS[n % 5], WORST_PATH) for n in range(top_k)]
+
+    sent = fit_ask(WORST_QUERY, answered("x" * 1500, contexts))
+
+    assert size(sent) <= ASK_RESULT_BUDGET_CHARS
+    assert loop_view(sent) <= AGENT_ASK_BUDGET_CHARS
+    assert sent["answer"] == "x" * 1500  # the answer is never cut
+
+
+def test_ask_passages_are_whole_in_rank_order_then_excerpts_with_their_metadata():
+    contexts = [context(n, WORST_TEXT, "" if n == 1 else HEADINGS[n % 5]) for n in range(8)]
+
+    passages = fit_ask("Ferry retry backoff", answered("x" * 1500, contexts))["passages"]
+
+    assert [p["chunk_id"] for p in passages] == [c["chunk_id"] for c in contexts]
+    completes = [p["complete"] for p in passages]
+    assert completes[0] and not completes[-1]
+    assert completes == sorted(completes, reverse=True)  # whole ones first
+    assert all(p["text"] and p["text"] in WORST_TEXT for p in passages)
+    assert passages[1]["section_heading"] is None  # an empty heading is null
+    assert passages[2]["section_heading"] == HEADINGS[2]
+    assert {p["source_file"] for p in passages} == {"04-error-codes.md"}
+    assert passages[0]["score"] == contexts[0]["score"]
+
+
+def test_a_refusal_carries_no_passages():
+    contexts = [context(n, "Unrelated text about dashboards.\n" * 20) for n in range(5)]
+
+    sent = fit_ask("What is the meaning of life?", answered("No answer.", contexts, refused=True))
+
+    assert (sent["refused"], sent["passages"], sent["citations"]) == (True, [], [])
+
+
+def test_an_answer_too_long_for_the_budget_is_kept_whole_without_passages():
+    contexts = [context(n, "Ferry retries a job.\n" * 30) for n in range(5)]
+    long_answer = "x" * ASK_RESULT_BUDGET_CHARS
+
+    sent = fit_ask("Ferry retries", answered(long_answer, contexts))
+
+    assert (sent["answer"], sent["passages"]) == (long_answer, [])
 
 
 # --- excerpts ------------------------------------------------------------------------

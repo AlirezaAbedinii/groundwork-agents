@@ -2,15 +2,16 @@
 
 Every tool returns one of these models, so the SDK publishes an output schema for
 it and sends the result as ``structured_content`` next to the text. The agent
-loop shows the model at most 4000 characters of each retrieval tool's JSON
+loop shows the model at most 4000 characters of ``search``'s and
+``list_sources``'s JSON and 8000 of ``ask``'s
 (services/agent/src/orchestrator/tools/defaults.py), and wraps the result in
 ``{"content": …}`` first. ``search`` and ``list_sources`` size their results to
-RESULT_BUDGET_CHARS, which leaves room for that, so they arrive whole; ``ask``
-leaves out the contexts its answer came from.
+RESULT_BUDGET_CHARS and ``ask`` to ASK_RESULT_BUDGET_CHARS, which leave room for
+that, so they arrive whole.
 
-``fit_hits`` and ``fit_sources`` do the sizing. They take and return plain dicts,
-so the retrieval evaluation (eval/rag_eval.py) loads this module and measures
-exactly what an agent is sent. Sizes are characters of ``json.dumps`` output with
+``fit_hits``, ``fit_ask`` and ``fit_sources`` do the sizing. They take and return
+plain dicts, so the retrieval evaluation (eval/rag_eval.py) loads this module and
+measures exactly what an agent is sent. Sizes are characters of ``json.dumps`` output with
 its defaults, as the agent loop counts them: each non-ASCII character is six.
 """
 
@@ -22,6 +23,10 @@ from typing import Annotated, Any
 from pydantic import BaseModel, BeforeValidator, Field
 
 RESULT_BUDGET_CHARS = 3600
+# ask carries the passages its answer came from: five passages at the 90th-percentile
+# size of the public docs corpus's chunks (about 1040 characters each as JSON) fit
+# whole beside the longest answer and citations recorded (about 2000).
+ASK_RESULT_BUDGET_CHARS = 7600
 DEFAULT_TOP_K = 3
 MAX_TOP_K = 8
 # The query is echoed back; a longer one is echoed cut, so it can't crowd out the hits.
@@ -70,13 +75,17 @@ class Citation(BaseModel):
 
 
 class AskResult(BaseModel):
-    """Result of ``ask``: a grounded answer, without the contexts behind it."""
+    """Result of ``ask``: a grounded answer and the passages it was written from."""
 
     answer: str
     refused: bool = Field(description="True when the service declined to answer.")
     confidence: float = Field(description="Composite confidence in [0, 1].")
     citations: list[Citation]
     cost_usd: float = Field(description="What the retrieval service spent on this answer.")
+    passages: list[SearchHit] = Field(
+        description="The passages the answer was written from, best first, as search returns "
+        "hits; empty when refused."
+    )
 
 
 class Source(BaseModel):
@@ -142,6 +151,17 @@ def fit_hits(query: str, mode: str, hits: list[dict], budget: int = RESULT_BUDGE
     at all drops hits, from the end.
     """
     echo = query if len(query) <= QUERY_ECHO_CHARS else query[:QUERY_ECHO_CHARS] + "…"
+    result = {"query": echo, "mode": mode, "hits": []}
+    result["hits"] = fit_passages(query, hits, budget - _chars(result) + len("[]"))
+    return result
+
+
+def fit_passages(query: str, hits: list[dict], budget: int) -> list[dict]:
+    """Passages for ``query`` as a JSON list of at most ``budget`` characters.
+
+    ``hits`` are (chunk_id, source_file, section_heading, score, text) dicts, best
+    first, and are fitted as ``fit_hits`` describes.
+    """
     shaped = [
         {
             "chunk_id": hit["chunk_id"],
@@ -153,10 +173,9 @@ def fit_hits(query: str, mode: str, hits: list[dict], budget: int = RESULT_BUDGE
         }
         for hit in hits
     ]
-    result = {"query": echo, "mode": mode, "hits": shaped}
-    while shaped and _chars(result) > budget:
+    while shaped and _chars(shaped) > budget:
         shaped.pop()
-    room = budget - _chars(result)
+    room = budget - _chars(shaped)
     terms = query_terms(query)
     whole = True
     for rank, out in enumerate(shaped):
@@ -165,6 +184,33 @@ def fit_hits(query: str, mode: str, hits: list[dict], budget: int = RESULT_BUDGE
         out["text"] = text if whole else excerpt(text, terms, room // (len(shaped) - rank))
         out["complete"] = out["text"] == text
         room -= _text_chars(out["text"]) - out["complete"]  # true is a character shorter than false
+    return shaped
+
+
+def fit_ask(question: str, answered: dict, budget: int = ASK_RESULT_BUDGET_CHARS) -> dict:
+    """An ask result: the RAG API's answer, its citations and the passages behind it.
+
+    ``answered`` is the RAG API's ``/v1/ask`` response. The answer and its citations
+    are kept whole. Unless the service refused, the retrieved contexts it answered
+    from follow as ``passages``, best first, fitted like search hits into what the
+    rest leaves of ``budget``; a refusal brings none, so there is no text to fill
+    the gap from. Only an answer too long for the budget makes the result longer,
+    and then it has no passages.
+    """
+    result = AskResult.model_validate(answered | {"passages": []}).model_dump(mode="json")
+    if not answered["refused"]:
+        contexts = [
+            {
+                "chunk_id": context["chunk_id"],
+                "source_file": str(context["metadata"].get("source_file", "")),
+                "section_heading": context["metadata"].get("section_heading"),
+                "score": context["score"],
+                "text": context["text"],
+            }
+            for context in answered.get("contexts", [])
+        ]
+        room = budget - _chars(result) + len("[]")
+        result["passages"] = fit_passages(question, contexts, room)
     return result
 
 

@@ -20,14 +20,16 @@ logger = logging.getLogger(__name__)
 # Only tools listed here are registered (deny by default), under the rag_ prefix;
 # the server's own annotations decide nothing. Search hits, an answer with its
 # citations and the source list are the evidence the specialist works from, so they
-# get twice the default result budget. The server sizes search and list_sources
-# results to 3600 characters (mcp/tool_models.py), so they arrive whole.
+# get twice the default result budget, and an answer, which also carries the passages
+# it was written from, four times. The server sizes search and list_sources results to
+# 3600 characters and ask's to 7600 (mcp/tool_models.py), so they arrive whole.
 RAG_TOOL_PREFIX = "rag_"
 RAG_RESULT_BUDGET_CHARS = 4000
+RAG_ASK_RESULT_BUDGET_CHARS = 8000
 RAG_MCP_POLICY: dict[str, McpToolPolicy] = {
     "search": McpToolPolicy(owners=frozenset({"research"}), rate_limit=10, result_budget_chars=RAG_RESULT_BUDGET_CHARS),
     "ask": McpToolPolicy(  # spends the RAG service's LLM budget
-        owners=frozenset({"research"}), rate_limit=5, result_budget_chars=RAG_RESULT_BUDGET_CHARS
+        owners=frozenset({"research"}), rate_limit=5, result_budget_chars=RAG_ASK_RESULT_BUDGET_CHARS
     ),
     "list_sources": McpToolPolicy(
         owners=frozenset({"research"}), rate_limit=3, result_budget_chars=RAG_RESULT_BUDGET_CHARS

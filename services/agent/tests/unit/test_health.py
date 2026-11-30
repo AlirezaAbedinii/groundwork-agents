@@ -66,7 +66,7 @@ def test_config_shows_each_tools_result_budget_from_the_code(client, monkeypatch
     monkeypatch.setattr(settings, "code_exec_backend", "disabled")
     budgets = client.get("/config").json()["result_budget_chars"]
     assert set(budgets) == {spec.name for spec in LOCAL_SPECS} | {"rag_search", "rag_ask", "rag_list_sources"}
-    assert (budgets["rag_search"], budgets["rag_ask"], budgets["rag_list_sources"]) == (4000, 4000, 4000)
+    assert (budgets["rag_search"], budgets["rag_ask"], budgets["rag_list_sources"]) == (4000, 8000, 4000)
     assert (budgets["db_query"], budgets["code_exec"], budgets["file_write"]) == (2000, 2000, 2000)
 
 

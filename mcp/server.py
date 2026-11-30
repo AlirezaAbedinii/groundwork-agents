@@ -23,12 +23,14 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from tool_models import (
+    ASK_RESULT_BUDGET_CHARS,
     DEFAULT_TOP_K,
     MAX_TOP_K,
     RESULT_BUDGET_CHARS,
     AskResult,
     SearchResult,
     SourcesResult,
+    fit_ask,
     fit_hits,
     fit_sources,
 )
@@ -111,11 +113,16 @@ def build_server(rag_url: str | None = None, *, http: httpx.AsyncClient | None =
         annotations=READ_ONLY,
         description=(
             "Ask a question and get an answer written from the team's indexed "
-            "documentation, with [n] citations to the passages it used and a confidence "
-            "score. Use it first for a question the documentation should answer: it reads "
-            "whole passages. Use search to find, quote or gather passages. Slower than "
-            "search, and it spends the retrieval service's LLM budget. refused=true means "
-            "the documentation doesn't cover the question: that is an answer, not an error."
+            "documentation, with [n] citations to the passages it used, a confidence "
+            "score, and the passages it was written from: whole while the result stays "
+            f"within about {ASK_RESULT_BUDGET_CHARS} characters, then the lines that best "
+            "match the question. The answer summarises those passages and can leave a "
+            "point out or reword it, so take what you report from the passages. Use it "
+            "first for a question the documentation should answer. Use search to find, "
+            "quote or gather more passages. Slower than search, and it spends the "
+            "retrieval service's LLM budget. refused=true means the documentation doesn't "
+            "cover the question: that is an answer, not an error, and comes with no "
+            "passages."
         ),
     )
     async def ask(
@@ -126,9 +133,8 @@ def build_server(rag_url: str | None = None, *, http: httpx.AsyncClient | None =
         answered = await rag(
             "POST", "/v1/ask", {"question": question, "mode": mode, "top_k": top_k}
         )
-        # AskResult keeps only its own fields, so the retrieved contexts (and usage,
-        # timings, ...) stay behind; the citations name the passages used.
-        return AskResult.model_validate(answered)
+        # The retrieved contexts come along as passages; usage, timings, ... stay behind.
+        return AskResult.model_validate(fit_ask(question, answered))
 
     @server.tool(
         annotations=READ_ONLY,

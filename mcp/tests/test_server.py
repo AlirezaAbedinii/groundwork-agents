@@ -11,8 +11,9 @@ over the fake RAG API in conftest.py and call it the way an agent does, through
   at None are not sent, so the RAG API applies its own defaults.
 - Results are sized for the agent loop: ``search`` and ``list_sources`` stay within
   RESULT_BUDGET_CHARS (whole passages, then excerpts; a count per directory for a
-  long list), and ``ask`` drops the retrieved contexts.
-- A refused answer is a result, not an error.
+  long list), and ``ask`` within ASK_RESULT_BUDGET_CHARS, with the retrieved
+  contexts as passages fitted the way search fits hits.
+- A refused answer is a result, not an error, and carries no passages.
 - Failures reach the model as readable tool errors:
   "retrieval service returned {status}: {detail}" and
   "retrieval service unreachable at {rag_url}".
@@ -35,6 +36,7 @@ from mcp.server.mcpserver import MCPServer
 from conftest import ANSWER, CHUNKS, RAG_URL, REFUSAL, SOURCES, chunk_text
 from server import build_server, main
 from tool_models import (
+    ASK_RESULT_BUDGET_CHARS,
     DEFAULT_TOP_K,
     MAX_TOP_K,
     RESULT_BUDGET_CHARS,
@@ -158,7 +160,7 @@ async def test_search_sends_one_request_and_returns_ranked_whole_passages(client
     assert all(hit.text and hit.text in chunk_text(fake_rag.chunk_chars) for hit in found.hits)
 
 
-async def test_ask_returns_the_answer_and_citations_without_contexts(client, fake_rag):
+async def test_ask_returns_the_answer_citations_and_the_passages_behind_them(client, fake_rag):
     result = await client.call_tool("ask", {"question": "What does FERRY-429 mean?"})
 
     assert result.is_error is False
@@ -169,6 +171,7 @@ async def test_ask_returns_the_answer_and_citations_without_contexts(client, fak
         "confidence",
         "citations",
         "cost_usd",
+        "passages",
     }
     answered = AskResult.model_validate(result.structured_content)
     assert (answered.answer, answered.refused) == (ANSWER, False)
@@ -178,6 +181,14 @@ async def test_ask_returns_the_answer_and_citations_without_contexts(client, fak
         (1, CHUNKS[0][0], "04-error-codes.md", True),
         (2, CHUNKS[1][0], "05-rate-limits.md", True),
     ]
+    # The five contexts it answered from, best first and whole, with their metadata.
+    assert [(p.chunk_id, p.source_file, p.section_heading) for p in answered.passages] == [
+        (chunk_id, source_file, heading) for chunk_id, source_file, heading in CHUNKS[:5]
+    ]
+    assert all(p.complete and p.text == chunk_text(fake_rag.chunk_chars) for p in answered.passages)
+    assert [p.score for p in answered.passages] == sorted(
+        (p.score for p in answered.passages), reverse=True
+    )
 
     await client.call_tool("ask", {"question": "Retry policy?", "mode": "dense", "top_k": 4})
     assert fake_rag.sent()[1] == (
@@ -195,6 +206,8 @@ async def test_a_refused_answer_is_a_result_not_an_error(client, fake_rag):
     assert result.is_error is False
     refused = AskResult.model_validate(result.structured_content)
     assert (refused.refused, refused.answer, refused.citations) == (True, REFUSAL, [])
+    # The service retrieved contexts before refusing; none reach the model.
+    assert refused.passages == []
 
 
 async def test_list_sources_reports_documents_and_chunk_counts(client, fake_rag):
@@ -252,7 +265,8 @@ async def test_results_at_default_arguments_fit_the_budget(client, fake_rag, too
     result = await client.call_tool(tool, arguments)
 
     assert result.is_error is False
-    assert len(json.dumps(result.structured_content)) <= RESULT_BUDGET_CHARS
+    budget = ASK_RESULT_BUDGET_CHARS if tool == "ask" else RESULT_BUDGET_CHARS
+    assert len(json.dumps(result.structured_content)) <= budget
 
 
 @pytest.mark.parametrize("top_k", range(1, MAX_TOP_K + 1))
