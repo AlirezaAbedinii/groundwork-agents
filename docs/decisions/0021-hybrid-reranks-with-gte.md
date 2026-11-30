@@ -132,3 +132,51 @@ Two conditions came with the choice:
   would then mean dense plus a re-ranker.
 - **ONNX or quantised models, a GPU, a hosted re-ranking API.** A new dependency, a cost,
   or a new service.
+
+## Addendum, 2026-11-30: what slows the re-rank under a CPU quota
+
+The second condition above names the wrong cause for the rest of the slowdown. Capping
+every native thread pool at the CPU limit (OpenMP, MKL, OpenBLAS, the tokenizers' pool
+and torch's inter-op pool) was built and measured, and it changed nothing. The
+measurement ran the service in its container as the published run did, on the 79 dev
+questions, dense then hybrid, one search at a time, timed by the service's own re-rank
+stage. Query embeddings came from a local stand-in for the embedding API that returns,
+for each question, the mean of the stored embeddings of its recorded dense top 10, so the
+searches found the published neighbours without a paid call.
+
+| hybrid re-rank, 20 candidates | p50 | p95 | periods throttled | threads |
+|---|---|---|---|---|
+| 1-CPU quota, as published | 15.11 s | 18.59 s | 59 % | 31 |
+| 1-CPU quota, every pool capped | 15.13 s | 18.52 s | 56 % | 17 |
+| one pinned core, no quota, as published | 8.38 s | – | 0 | 17 |
+
+The re-ranker alone, without the web server around it, took 8.33 s under the quota as
+published and 8.32 s with the pools capped, and 7.95 s on one pinned core. The scores
+were identical in every run. The benchmark gain reported above (7.4 to 7.6 s with the
+threads capped) was run-to-run variation: the same benchmark without the cap gave 7.79
+and 7.50 s in other runs.
+
+The cause is a quota with no headroom:
+
+- **One thread does the work.** It used 46.5 of the 47.0 CPU-seconds spent during three
+  hybrid searches, so on its own it fills a 1-CPU quota.
+- **Any other wake-up takes the container past the quota.** The web server's event loop
+  wakes every 100 ms, and the kernel then pauses the whole container until the next
+  100 ms period. Paused like this, the re-rank thread needs 60 to 80 % more CPU time for
+  the same work than on a pinned core, on the host measured.
+- **Shown by adding wake-ups.** A thread that wakes every 100 ms raised the re-ranker
+  alone from 8.5 to 12.5 s under the quota, and from 4 % to 73 % of periods throttled. On
+  a pinned core with no quota it changed nothing. A separate process waking at the same
+  rate did the same, so the interpreter's lock plays no part.
+- **Not memory.** The container used about 0.5 GiB of its 2 GiB and reclaimed nothing.
+- **Headroom removes it.** With a quarter-CPU more (`--cpus=1.25`, torch still on one
+  thread), ten of the questions re-ranked in 9.60 s at the median, with 5 of 1,433
+  periods throttled (9.10 s and none of 1,159 with the pools capped). The same ten took
+  8.95 and 9.40 s in two runs on one pinned core, and 16.55 s under the 1-CPU quota.
+
+Decision: the thread-pool cap is not adopted, since it does not change latency. Torch's
+thread count stays at the CPU limit, which does matter: it is the 6.6 s to 1.7 s above.
+The published latency stands as the 1-CPU quota's. Whether the cloud app gets headroom
+is decided when Azure's CPU speed and quota behaviour are measured, before any cloud
+demo, since the cost of each pause was measured on one host only. The next size Container
+Apps offers is 1.25 vCPU and 2.5 GiB, a quarter more of the app's billing.

@@ -213,8 +213,11 @@ P50 3.0 s and P95 6.3 s in dense mode, 18.3 s and 23.1 s in hybrid mode, at
 $0.00024–0.00025 per query. In dense mode the LLM round trips (generation, then one
 verification per citation) take most of the time. In hybrid mode the re-ranker does:
 15.4 s at the median for 20 candidates. On one pinned core the same re-rank takes
-about 7.4 s; under a CPU quota, OpenMP and tokenizer threads beyond the limit cost
-the rest ([ADR 0021](../../docs/decisions/0021-hybrid-reranks-with-gte.md)).
+about 7.4 s. The rest is the quota: the re-rank alone fills the one CPU, so any other
+wake-up in the container gets it paused until the next scheduling period. A
+quarter-CPU of headroom removed nearly all the pauses in a benchmark
+([ADR 0021](../../docs/decisions/0021-hybrid-reranks-with-gte.md), addendum of
+2026-11-30).
 
 ## Design decisions
 
