@@ -181,3 +181,52 @@ Equal excerpts for every hit give up the whole top passages, which hold most of 
 evidence. A budget that grows with `top_k` would also need a larger budget in the
 agent for every value. Dropping the hits that only get a short excerpt would return
 fewer hits than asked, though their source and section still say where to look.
+
+## Addendum, 2026-11-30: `ask` returns the passages its answer was written from
+
+`ask` returned an answer, its citations and a confidence score. The RAG API's
+`/v1/ask` also returns the contexts the answer was generated from, and the server
+dropped them. The research specialist calls `rag_ask` first and then writes notes
+and files from what it got back, which was a summary: the generator decides which
+points of its passages reach the answer and how they are worded, and that changes
+from call to call as the question's wording and the generation change. A point the
+summary left out or reworded could not be recovered from the result, and the
+reviewer had nothing but the summary to check it against. The research role
+already suggested `rag_search` for gathering material, but a rule the model has
+to choose to follow leaves the outcome to that choice.
+
+- **The passages travel with the answer.** `ask`'s result gains `passages`: the
+  retrieved contexts, best first, in the same shape as search hits (chunk id,
+  source file, section, score, `complete`, text). The answer and citations are
+  kept whole; the passages take whole texts in rank order in what the rest leaves
+  of the budget, then excerpts, by the same code as search (`fit_passages`, now
+  shared by `fit_hits` and `fit_ask`). Search results are unchanged byte for
+  byte.
+- **None on a refusal.** A refused answer carries no passages, so a specialist
+  told to report a refusal as not documented gets no text to fill the gap from;
+  checking a refusal stays the job of `rag_search`.
+- **A larger budget for `ask`.** The server sizes `ask` to 7600 characters and
+  the agent gives `rag_ask` 8000 (search and the source list keep 3600 and 4000).
+  On the public docs corpus a chunk is about 830 characters of JSON at the median
+  and 1040 at the 90th percentile, and answers with their citations ran up to
+  about 2000, so five such passages fit whole beside the longest answer.
+- **The role and the description say what to use.** The research role says the
+  answer summarises the passages it returns and can leave a point out or reword
+  it, so each point reported or written comes from the passages. The `ask`
+  description says the same and that a refusal has none.
+
+Consequences:
+
+- An answered `ask` grows from about 1000 characters to up to 7600, roughly 1700
+  more prompt tokens for the specialist in each later turn of that attempt. The
+  reviewer sees the start of each tool result, as before, so its prompt barely
+  grows.
+- `ask` makes no extra request: the contexts were already in the RAG API's
+  response. Nothing changes in the RAG service, its evaluation or its thresholds.
+- A client that read `ask`'s result field by field still finds every field it
+  had; `passages` is new.
+
+Alternatives: a research rule to call `rag_search` beside every `rag_ask` costs a
+second retrieval and still depends on the model choosing to make it; returning
+only the cited passages drops the ones the generator left uncited, which is where
+an omitted point is; a "fetch a chunk" tool is outside the roadmap's tool set.

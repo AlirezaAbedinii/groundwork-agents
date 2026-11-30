@@ -178,6 +178,8 @@ def test_the_research_role_says_when_to_ask_and_what_a_refusal_means():
     assert "rag_ask first" in role and "rag_search" in role
     assert "refused=true" in role and "not documented" in role
     assert "never fill the gap from your own knowledge" in role
+    # rag_ask returns the passages behind its answer; the points come from them, not the summary
+    assert "take each point you report or write from those passages" in role
 
 
 async def test_the_opening_message_leads_with_the_users_request(store):
