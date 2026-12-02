@@ -414,6 +414,7 @@ def build_graph(
             result = await specialists[spec["specialist"]].execute(
                 spec, payload.get("inputs", {}), payload.get("feedback"), ctx, gate=tool_gate,
                 request=payload.get("request", ""),  # absent from a wave dispatched before it was added
+                delivered_as_answer=payload.get("delivered_as_answer", False),  # likewise
             )
             # absent from a wave dispatched before it was added, which ran under rules without the check.
             # Verify's corrective attempt is reviewed as before, so a file still missing after it

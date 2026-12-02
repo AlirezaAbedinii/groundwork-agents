@@ -310,6 +310,88 @@ def test_each_payload_of_a_wave_carries_the_request():
     assert [payload["request"] for payload in compute_wave(state)] == ["compare A and B"] * 2
 
 
+@pytest.mark.parametrize(("specialists", "deliverables", "rules_version", "expected"), [
+    pytest.param(["research"], [], CURRENT_RULES_VERSION, True, id="one subtask, no file: its output is the answer"),
+    pytest.param(["research"], [{"path": "notes.md", "producer": "s1"}], CURRENT_RULES_VERSION, False,
+                 id="one subtask with a file"),
+    pytest.param(["research", "analysis"], [], CURRENT_RULES_VERSION, False, id="two subtasks: synthesized"),
+    pytest.param(["research"], [], 1, False, id="version 1: synthesized"),
+])
+def test_a_wave_says_when_its_output_is_delivered_as_the_answer(specialists, deliverables, rules_version, expected):
+    from orchestrator.graph.edges import compute_wave
+
+    plan = json.loads(plan_text([subtask(f"s{n}", name, f"step {n}") for n, name in enumerate(specialists, 1)], 0.9))
+    plan["deliverables"] = deliverables
+    state = {"task_id": "t", "request": "r", "plan": plan, "subtask_results": {}, "rules_version": rules_version}
+
+    assert [payload["delivered_as_answer"] for payload in compute_wave(state)] == [expected] * len(specialists)
+
+
+def recording(tmp_path, asked: list[tuple[str, str]]) -> MockLLMClient:
+    """A MOCK client that keeps each call's agent and rendered prompt."""
+    mock = MockLLMClient(tmp_path)
+
+    async def recording_chat(agent, messages, **kwargs):
+        asked.append((agent, render_messages(messages)))
+        return await MockLLMClient.chat(mock, agent, messages, **kwargs)
+
+    mock.chat = recording_chat
+    return mock
+
+
+@pytest.mark.parametrize(("specialists", "told", "rules_version"), [
+    pytest.param(["research"], {"research": True}, CURRENT_RULES_VERSION, id="one subtask, no file"),
+    pytest.param(["research", "writing"], {"research": False, "writing": False}, SPLIT_RULES, id="two subtasks"),
+])
+async def test_only_the_specialist_whose_output_is_the_answer_is_told_so(
+    tmp_path, repo, specialists, told, rules_version
+):
+    from orchestrator.agents.specialists.base import ANSWER_MARKER
+
+    fx(tmp_path, "plan", "supervisor",
+       plan_text([subtask(f"s{n}", name, f"step {n}") for n, name in enumerate(specialists, 1)], 0.9),
+       match=["Create an execution plan"])
+    fx(tmp_path, "synth", "supervisor", "DONE", match=["Synthesize the final deliverable"])
+    searched(tmp_path, "OUT-research")
+    fx(tmp_path, "writing", "writing", "OUT-writing")
+    fx(tmp_path, "reviewer", "reviewer", verdict(5))
+    asked: list[tuple[str, str]] = []
+    graph = build_graph(llm=recording(tmp_path, asked), registry=build_default_registry(InMemoryInvocationStore()),
+                        repo=repo, checkpointer=None, approvals=InMemoryApprovalQueue())
+    task_id = repo.create_task("do the steps")
+    await graph.ainvoke({"task_id": task_id, "request": "do the steps", "subtask_results": {},
+                         "dispatch_log": [], "rules_version": rules_version})
+
+    for name, expected in told.items():
+        prompts = [prompt for agent, prompt in asked if agent == name]
+        assert prompts and all((ANSWER_MARKER in prompt) is expected for prompt in prompts)
+    assert not any(ANSWER_MARKER in prompt for agent, prompt in asked if agent not in told)
+
+
+async def test_a_one_subtask_decline_is_delivered_as_the_specialist_wrote_it(tmp_path, repo):
+    # a question the sources do not answer: the specialist is told to say so rather than fill the
+    # gap, and its reply reaches the user unchanged, with no synthesis to add to it
+    from orchestrator.agents.specialists.base import ANSWER_MARKER
+
+    decline = "Not documented: the sources say nothing about this setting."
+    fx(tmp_path, "plan", "supervisor", plan_text([subtask("s1", "research", "find the setting")], 0.9),
+       match=["Create an execution plan"])
+    fx(tmp_path, "synth", "supervisor", "SYNTHESIZED", match=["Synthesize the final deliverable"])
+    fx(tmp_path, "research", "research", "", tool_calls=[tool_call("web_search", {"query": "the setting"})])
+    fx(tmp_path, "research_decline", "research", decline,
+       match=["-> web_search returned", ANSWER_MARKER, "never fill the gap from your own knowledge"])
+    fx(tmp_path, "reviewer", "reviewer", verdict(5))
+    asked: list[tuple[str, str]] = []
+    graph = build_graph(llm=recording(tmp_path, asked), registry=build_default_registry(InMemoryInvocationStore()),
+                        repo=repo, checkpointer=None, approvals=InMemoryApprovalQueue())
+    task_id = repo.create_task("What does the undocumented setting do?")
+    state = await graph.ainvoke({"task_id": task_id, "request": "What does the undocumented setting do?",
+                                 "subtask_results": {}, "dispatch_log": [], "rules_version": CURRENT_RULES_VERSION})
+
+    assert state["final_output"] == repo.tasks[task_id]["final_output"] == decline
+    assert not any("Synthesize the final deliverable" in prompt for _, prompt in asked)
+
+
 async def test_two_tool_calls_in_one_turn_run_as_one_batch(tmp_path, repo, monkeypatch):
     from orchestrator.config import get_settings
 
