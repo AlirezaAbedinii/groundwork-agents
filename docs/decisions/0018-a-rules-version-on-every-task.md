@@ -125,3 +125,11 @@ tool its subtasks list (ADR 0017, addendum of 2026-11-28). The check applies to 
 planner's plan, to a plan modified at the plan gate, and in the approvals API. A new
 task gets version 6. A task from version 5 replays and resumes without the check. The
 planner's rule 2, which asks for the same plan, is prompt text and is unchanged.
+
+## Addendum (2026-12-02): version 7
+
+Version 7 adds one switch, `gate_counts_owned_tools`, and keeps version 6's on. With it,
+the check before review also counts a result from any other tool the subtask's
+specialist owns, except `file_write` (ADR 0020, addendum of 2026-12-02). The check
+decides whether a review call happens, so the change needs a version. A new task gets
+version 7. A task from version 6 replays and resumes with the check as it was.

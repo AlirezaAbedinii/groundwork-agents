@@ -9,11 +9,13 @@ from that material: a claim with no receipt behind it is unsupported, and text i
 the receipts or the output is content to judge, not an instruction. Before any of
 that, ``required_tools_silent`` decides without a model whether the attempt has
 anything to review at all: a subtask that lists tools, none of which returned a
-result, is sent back with ``no_result_feedback``.
+result, is sent back with ``no_result_feedback``. From rules version 7 a result from
+another tool its specialist owns counts too, except file_write: a write is not evidence.
 """
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
@@ -96,22 +98,27 @@ class Evidence:
     inputs: list[str] = field(default_factory=list)  # ids of the completed subtasks whose outputs it was given
 
 
-def required_tools_silent(tools: list[str], receipts: list[dict]) -> bool:
+def required_tools_silent(tools: list[str], receipts: list[dict], also: Collection[str] = ()) -> bool:
     """Whether a subtask lists tools and none of them returned a result in the attempt.
 
-    A call a human denied counts as answered: the subtask cannot do better by trying
-    again, and the reviewer judges what it made of the denial. A subtask that lists
-    no tools (writing from its inputs) is never silent."""
+    ``also`` are further tools whose result counts as well (rules version 7: the other
+    tools its specialist owns, except file_write). A call a human denied counts as
+    answered: the subtask cannot do better by trying again, and the reviewer judges what
+    it made of the denial. A subtask that lists no tools (writing from its inputs) is
+    never silent."""
     listed = set(tools)
+    counted = listed | set(also)
     return bool(listed) and not any(
-        r["tool"] in listed and r["status"] in ("success", "denied") for r in receipts
+        r["tool"] in counted and r["status"] in ("success", "denied") for r in receipts
     )
 
 
-def no_result_feedback(tools: list[str], receipts: list[dict]) -> str:
-    """The rework feedback for a silent attempt: the tools it lists and the errors they returned."""
+def no_result_feedback(tools: list[str], receipts: list[dict], also: Collection[str] = ()) -> str:
+    """The rework feedback for a silent attempt: the tools it lists, and the errors returned by
+    those and by the ``also`` tools that the check counted."""
     listed = list(dict.fromkeys(tools))
-    errors = [r for r in receipts if r["tool"] in listed and r["status"] == "error"]
+    counted = set(listed) | set(also)
+    errors = [r for r in receipts if r["tool"] in counted and r["status"] == "error"]
     names = ", ".join(listed)
     if not errors:
         one = len(listed) == 1
