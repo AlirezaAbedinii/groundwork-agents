@@ -163,53 +163,11 @@ it under another name was sent back to write a file nobody had asked for.
 - **The synthesis rule alone.** The extra file would still be planned, written and
   verified, at the cost of a write and sometimes a corrective round.
 
-## Addendum (2026-12-02): a one-subtask answer states the results
+## Addendum (2026-12-03)
 
-### Context
-
-Under rules version 2 and later (ADR 0017), a plan of one subtask skips synthesis: the
-subtask's reviewed output is the answer. The addendum of 2026-11-26 gave synthesis a rule
-for plans with no file (state each result in full, never refer the user to a file), and
-noted that the rule does not reach this path. Since rules version 6 refuses a plan that
-splits one specialist's work, most requests take this path. The specialist was shown its
-subtask and the expected format, not that its reply would go to the user as it stands. A
-reply could report the values a request asks for and leave out code the request also asks
-to see, and nothing after it would add the code.
-
-### Decision
-
-- **The specialist is told when its reply is the answer.** When the plan has one subtask
-  and lists no deliverable, under rules that deliver that subtask's output directly
-  (`deliver_single_output`), each payload of the wave says so (`delivered_as_answer`).
-  The specialist's task prompt then adds a rule after the expected format: its reply goes
-  to the user as written, and no file is delivered; it states in full each result the
-  request asks for (values, lists, code), taken from its tool calls and their results,
-  and never refers the user to a file instead.
-- **A gap stays a gap.** The same rule says that where the tools gave nothing for
-  something the request asks for, the reply says so plainly and never fills the gap from
-  the model's own knowledge, as synthesis rules 1 and 2 do for its answer.
-- **Delivery is unchanged.** The output still reaches the user without synthesis, and no
-  model call is added.
-- **Switch.** None. The flag follows `deliver_single_output` (ADR 0018), and the rule is
-  prompt text, which ADR 0018 does not version. A wave dispatched before the flag
-  existed runs without the rule.
-
-### Consequences
-
-- A plan of several subtasks, or one with a file to deliver, gets the prompt it had
-  before, byte for byte.
-- A one-subtask plan with a file still gets no rule from synthesis: its reply is the
-  answer, without synthesis rule 3's instruction to name each file by its exact path.
-- The rule is an instruction. Nothing checks that the reply holds each result, and the
-  reviewer judges the subtask as before.
-
-### Alternatives
-
-- **Synthesize every plan with no file.** Synthesis already holds the rule. But it would
-  add a call to the supervisor's larger model for each such task, and rewrite an output
-  the reviewer has already passed.
-- **Also tell the reviewer that the output is the answer**, so that an omission scores
-  below the threshold. That would change two steps of the same path at once, and make
-  review stricter for every request that takes it. The specialist's rule comes first.
-- **A rules version for the rule.** ADR 0018 versions a change to which model calls
-  happen or what is delivered. This changes neither.
+An addendum of 2026-12-02 told the specialist of a one-subtask plan with no required file
+that its reply is the final answer, and to state in full each result the request asks
+for. It was withdrawn on 2026-12-03, and the specialist's prompt is again the one from
+before it. Measured on the development tasks, it did not fix the case it was added for:
+the expected format the planner wrote still decided what the reply held. It was prompt
+text, so no rules version changed.

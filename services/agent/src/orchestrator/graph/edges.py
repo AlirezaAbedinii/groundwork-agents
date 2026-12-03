@@ -11,7 +11,6 @@ from orchestrator.graph.state import TaskState
 from orchestrator.hitl.triggers import attempts_spent, plan_escalation
 from orchestrator.planning.capabilities import FILE_WRITE
 from orchestrator.planning.schemas import ExecutionPlan
-from orchestrator.rules import rules_for
 
 
 def plan_gate(state: TaskState) -> str:
@@ -64,13 +63,6 @@ def compute_wave(state: TaskState) -> list[dict]:
     completed = {sid for sid, r in results.items() if r.get("status") == "completed"}
     sent_back = set(state.get("deliverables_redispatched") or [])
     default_allowance = get_settings().initial_attempt_allowance
-    # synthesize delivers a one-subtask plan's reviewed output as the answer; with no file to
-    # deliver, that output must state the results itself (ADR 0019)
-    delivered_as_answer = (
-        rules_for(state.get("rules_version")).deliver_single_output
-        and len(plan.subtasks) == 1
-        and not plan.deliverables
-    )
 
     wave = []
     for subtask in plan.subtasks:
@@ -88,7 +80,6 @@ def compute_wave(state: TaskState) -> list[dict]:
                 "rules_version": state.get("rules_version"),
                 # verify sent it back for a missing file: verify, not the tool-result check, judges the retry
                 "sent_back_by_verify": subtask.id in sent_back,
-                "delivered_as_answer": delivered_as_answer,
                 "spec": subtask.model_dump(),
                 "inputs": {dep: results[dep].get("output", "") for dep in subtask.depends_on},
                 "feedback": prior.get("feedback") if prior else None,

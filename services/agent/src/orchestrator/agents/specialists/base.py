@@ -68,7 +68,6 @@ FEEDBACK_MARKER = "Reviewer feedback:"
 REPEAT_PREFIX = "Identical to an earlier call in this attempt; result unchanged:"
 UNAVAILABLE = "this tool is unavailable for the rest of this task"
 LAST_TURN = "This is your last turn. Reply with the deliverable. State plainly anything you could not do."
-ANSWER_MARKER = "Your reply is the final answer."
 
 # How much of each answer a receipt keeps
 RECEIPT_CHARS = 200
@@ -105,17 +104,9 @@ deliverable as plain text and no tool calls."""
 TASK_PROMPT = REQUEST_MARKER + """ {request}
 
 Subtask: {description}
-Expected output format: {expected_format}{answer_block}
+Expected output format: {expected_format}
 Inputs from completed subtasks:
 {inputs}{feedback_block}"""
-
-# When the reply is delivered to the user as it stands (a plan of one subtask and no file,
-# ADR 0019), no synthesis follows to apply its no-file rule, so the specialist gets it.
-ANSWER_RULE = ANSWER_MARKER + """ It goes to the user as you write it, and no file is
-delivered: state in full each result the request asks for (values, lists, code), taken
-from your tool calls and their results, and never refer the user to a file instead. Where
-your tools gave nothing for something the request asks for, say so plainly; never fill the
-gap from your own knowledge."""
 
 # gate(tool_name, arguments, iteration, transcript) -> {"action", "payload", "notes"}
 Gate = Callable[[str, dict, int, list[str]], dict | None]
@@ -184,14 +175,12 @@ class SpecialistAgent(BaseAgent):
         self.registry = registry
 
     def _opening(
-        self, spec: dict, inputs: dict[str, str], feedback: str | None, request: str = "",
-        delivered_as_answer: bool = False,
+        self, spec: dict, inputs: dict[str, str], feedback: str | None, request: str = ""
     ) -> list[BaseMessage]:
         task = TASK_PROMPT.format(
             request=request.strip() or "(none)",
             description=spec["description"],
             expected_format=spec.get("expected_output_format", "plain text"),
-            answer_block=f"\n{ANSWER_RULE}" if delivered_as_answer else "",
             inputs="\n".join(f"[{sid}] {text}" for sid, text in sorted(inputs.items())) or "(none)",
             feedback_block=f"\n\n{FEEDBACK_MARKER} {feedback}" if feedback else "",
         )
@@ -206,16 +195,14 @@ class SpecialistAgent(BaseAgent):
         gate: Gate | None = None,
         *,
         request: str = "",
-        delivered_as_answer: bool = False,
     ) -> SpecialistResult:
         """Run the loop. ``request`` is the task's request as the user wrote it, shown
-        above the subtask as context. ``delivered_as_answer`` says the reply goes to the
-        user as it stands, and adds the rules for that (ANSWER_RULE). ``gate`` is
-        consulted before every sensitive call and returns a human decision: approve (run it), modify (run with
+        above the subtask as context. ``gate`` is consulted before every sensitive call
+        and returns a human decision: approve (run it), modify (run with
         ``payload["arguments"]``), reject (answer with the denial), or take_over
         (``payload["output"]`` is the result). Its ``transcript`` is a readable history
         for the approval context; the model never sees it."""
-        messages = self._opening(spec, inputs, feedback, request, delivered_as_answer)
+        messages = self._opening(spec, inputs, feedback, request)
         budget = get_settings().max_tool_iterations
         transcript: list[str] = []
         executed: list[str] = []

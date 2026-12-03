@@ -18,8 +18,6 @@ from pydantic import BaseModel
 
 from orchestrator.agents.specialists import ResearchSpecialist
 from orchestrator.agents.specialists.base import (
-    ANSWER_MARKER,
-    ANSWER_RULE,
     FEEDBACK_MARKER,
     LAST_TURN,
     RECEIPT_CHARS,
@@ -212,38 +210,6 @@ async def test_an_opening_without_a_request_says_so(store):
     await ResearchSpecialist(llm, make_registry(store)).execute(SPEC, {}, None, CTX)
 
     assert llm.calls[0]["messages"][1].text.startswith(f"{REQUEST_MARKER} (none)\n\nSubtask: ")
-
-
-async def test_a_reply_delivered_as_the_answer_is_told_to_state_the_results(store):
-    llm = ScriptedLLM(final("DONE"))
-
-    await ResearchSpecialist(llm, make_registry(store)).execute(
-        SPEC, {}, None, CTX, request="Write a function, run it and report the results.", delivered_as_answer=True
-    )
-
-    human = llm.calls[0]["messages"][1].text
-    # once, right after the format the subtask asks for, before the inputs
-    assert human.count(ANSWER_MARKER) == 1
-    assert (f"Expected output format: {SPEC['expected_output_format']}\n{ANSWER_RULE}\n"
-            "Inputs from completed subtasks:") in human
-    rule = " ".join(ANSWER_RULE.split())
-    assert "state in full each result the request asks for (values, lists, code)" in rule
-    assert "never refer the user to a file instead" in rule
-    # a decline stays a decline: the reply adds nothing the tools did not give
-    assert "Where your tools gave nothing for something the request asks for, say so plainly" in rule
-    assert "never fill the gap from your own knowledge" in rule
-
-
-async def test_an_opening_whose_reply_is_not_the_answer_is_the_one_from_before(store):
-    llm = ScriptedLLM(final("DONE"))
-
-    await ResearchSpecialist(llm, make_registry(store)).execute(SPEC, {}, None, CTX, request="R")
-
-    assert llm.calls[0]["messages"][1].text == (
-        f"{REQUEST_MARKER} R\n\nSubtask: {SPEC['description']}\n"
-        f"Expected output format: {SPEC['expected_output_format']}\n"
-        "Inputs from completed subtasks:\n(none)"
-    )
 
 
 # --- 2. one call, one answer ---------------------------------------------------
