@@ -1,8 +1,9 @@
-"""Evaluate the agent service over HTTP: run tasks once, score them for free.
+"""Evaluate the agent service over HTTP: run tasks, score them for free.
 
     python -m agent_eval run --tasks tasks/agent_tasks.jsonl --label cross --run-id my-run \\
-        --max-cost-usd 1.50
+        --max-cost-usd 1.50 [--repeat 2]
     python -m agent_eval score --run-id my-run                        # -> runs/my-run/report/
+    python -m agent_eval score --run-id my-run --baseline reports/agent-records.jsonl
     python -m agent_eval score --run-id my-run --out reports          # publish
     python -m agent_eval score --records reports/agent-records.jsonl  # re-score in place
     python -m agent_eval diagnose --run-id my-run                     # -> runs/my-run/
@@ -32,6 +33,12 @@ Tasks marked ``held_out`` are left out unless ``--include-held-out`` asks for th
 naming one in ``--ids`` without it is an error, so no run made to change the agent sees
 them by accident.
 
+``--repeat N`` runs every task N times, pass by pass: each task once before the next
+pass starts, so a cap that stops the run leaves whole passes rather than tasks run
+twice beside tasks never run. Each record carries its ``pass``, and from the second
+pass on a task runs under a user of its own (``user_id``), so memories from its earlier
+runs don't shape its plan. The label records N, and a resume must ask for the same N.
+
 Scoring rules are versioned (``metrics``): ``run`` stamps each record with
 ``SCORING_VERSION``, and a record without the stamp is scored by version 1, the rules
 the first published run used. Under version 2 a criterion about a file the run never
@@ -42,7 +49,12 @@ refuses records collected under 1 or 2.
 
 ``score`` never calls anything. It turns the run into compact records (each holding the
 task it ran, so the records file alone is enough to re-score), computes every number
-from them with ``metrics``, and writes the report.
+from them with ``metrics``, and writes the report. A run of several passes, or with
+held-out tasks, also gets each task's result across passes: success in every run and in
+at least one, dev and held-out tasks apart. ``--baseline`` names an earlier run's
+records, and the report compares task by task with it. Under scoring version 3 the
+report also shows how the task judge agrees with a person's blind grades
+(``--grades``, written by ``python -m dataset.grade --kind tasks``).
 
 ``diagnose`` never calls anything either. From the same compact records it counts where
 each run's work went missing (plan shape, subtasks finished without a tool, repeated and
@@ -124,10 +136,18 @@ def _error(exc: Exception) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
-def user_id(run_id: str, label: str, task_id: str) -> str:
-    """A fresh user per run, label and task: long-term memory is per user, so one task's
-    memories never shape another's plan, nor one reviewer arm's the other's."""
-    return f"eval-{run_id}-{label}-{task_id}"
+def user_id(run_id: str, label: str, task_id: str, pass_: int = 1) -> str:
+    """A fresh user per run, label, task and pass: long-term memory is per user, so one
+    task's memories never shape another's plan, nor one reviewer arm's the other's, nor
+    one pass's the next. The first pass keeps the form runs had before passes."""
+    user = f"eval-{run_id}-{label}-{task_id}"
+    return user if pass_ == 1 else f"{user}-p{pass_}"
+
+
+def record_key(record: dict) -> tuple[str, int]:
+    """A task run's place in its label: the task and the pass (1 for a record from
+    before passes)."""
+    return record["id"], record.get("pass", 1)
 
 
 # --- run: the label's snapshot ------------------------------------------------------
@@ -166,11 +186,17 @@ def check_ceiling(config: dict, reserve: float) -> None:
 
 
 def open_label(
-    agent: httpx.Client, run_dir: Path, label: str, tasks_path: Path, *, reserve: float
+    agent: httpx.Client,
+    run_dir: Path,
+    label: str,
+    tasks_path: Path,
+    *,
+    reserve: float,
+    repeat: int = 1,
 ) -> dict:
     """The agent's config for ``label``, checked against the label and, on real models, the
-    reserve. The first run of a label records it with the tasks file's hash; resuming the
-    label needs the same config and the same tasks file."""
+    reserve. The first run of a label records it with the tasks file's hash and the number
+    of passes; resuming the label needs the same config, tasks file and passes."""
     config = agent.get("/config").raise_for_status().json()
     check_label(label, config)
     check_ceiling(config, reserve)
@@ -190,9 +216,19 @@ def open_label(
             )
         if held["tasks"] != tasks:
             raise SystemExit(f"{run_dir.name}: {tasks_path} changed since label {label} began")
+        if held.get("repeat", 1) != repeat:
+            raise SystemExit(
+                f"{run_dir.name}: label {label} began with --repeat {held.get('repeat', 1)}; "
+                "resume it with the same"
+            )
         return config
     started = datetime.now(UTC).isoformat(timespec="seconds")
-    run["labels"][label] = {"started_at": started, "config": config, "tasks": tasks}
+    run["labels"][label] = {
+        "started_at": started,
+        "config": config,
+        "tasks": tasks,
+        "repeat": repeat,
+    }
     path.write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8")
     return config
 
@@ -428,24 +464,27 @@ def run_label(
     run_dir: Path,
     *,
     reserve: float,
+    repeat: int = 1,
     notional: bool = False,
     poll_s: float = POLL_S,
     timeout_s: float = TIMEOUT_S,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> int:
-    """Run and judge every task under ``label``; returns 1 on a budget stop or any error.
+    """Run and judge every task under ``label``, ``repeat`` passes of every task one after
+    the other; returns 1 on a budget stop or any error.
 
     ``notional``: the agent runs on MOCK_LLM, which prices its scripted replies like the
     models they stand in for. Nothing is spent, so those costs aren't held against the cap.
     """
     out = run_dir / f"agent-{label}.jsonl"
-    previous = {r["id"]: r for r in read_jsonl(out)}
+    previous = {record_key(r): r for r in read_jsonl(out)}
     counts: Counter[str] = Counter()
+    runs = [(pass_, task) for pass_ in range(1, repeat + 1) for task in tasks]
     with out.open("a", encoding="utf-8") as f:
         try:
-            for task in tasks:
-                record = previous.get(task.id)
+            for pass_, task in runs:
+                record = previous.get((task.id, pass_))
                 if record and "error" not in record:
                     if not needs_verdict(record):
                         counts["recorded"] += 1
@@ -453,7 +492,7 @@ def run_label(
                     counts["re-judged"] += 1
                 else:
                     budget.check(reserve)
-                    user = user_id(run_dir.name, label, task.id)
+                    user = user_id(run_dir.name, label, task.id, pass_)
                     try:
                         raw = run_task(
                             agent,
@@ -465,12 +504,13 @@ def run_label(
                             clock=clock,
                         )
                     except (httpx.HTTPError, KeyError, ValueError) as exc:
-                        _append(f, {"id": task.id, "label": label, "error": _error(exc)})
+                        failed = {"id": task.id, "pass": pass_, "label": label}
+                        _append(f, failed | {"error": _error(exc)})
                         counts["errors"] += 1
                         continue
                     if not notional:
                         budget.record(charged_cost(raw, reserve))
-                    record = {"id": task.id, "label": label, "user_id": user}
+                    record = {"id": task.id, "pass": pass_, "label": label, "user_id": user}
                     record["scoring"] = SCORING_VERSION
                     record |= {"task": task.model_dump(), **raw, "verdict": None}
                     counts[raw["outcome"]] += 1
@@ -574,18 +614,18 @@ def _record(label: str, raw: dict) -> dict:
         ),
         "judge": _judge_id(verdict) if verdict else None,
         "judge_cost_usd": verdict["cost_usd"] if verdict else 0.0,
-    } | ({"scoring": raw["scoring"]} if "scoring" in raw else {})
+    } | {k: raw[k] for k in ("scoring", "pass") if k in raw}
 
 
 def build_records(run_dir: Path) -> list[dict]:
-    """The run as a header and one compact record per label and task."""
+    """The run as a header and one compact record per label, task and pass."""
     run = json.loads((run_dir / "agent-run.json").read_text(encoding="utf-8"))
     header: dict = {"record": "run", "run_id": run["run_id"], "labels": {}}
     records: list[dict] = []
     for label, snapshot in run["labels"].items():
-        raw = {r["id"]: r for r in read_jsonl(run_dir / f"agent-{label}.jsonl")}
+        raw = {record_key(r): r for r in read_jsonl(run_dir / f"agent-{label}.jsonl")}
         rows = [_record(label, r) for r in raw.values() if "error" not in r]
-        rows.sort(key=lambda r: r["id"])
+        rows.sort(key=lambda r: record_key(r)[::-1])  # pass by pass, then by task
         header["labels"][label] = {
             "collected": snapshot["started_at"][:10],
             "config": snapshot["config"],
@@ -594,6 +634,8 @@ def build_records(run_dir: Path) -> list[dict]:
             "unjudged": sum(r["outcome"] == "completed" and not r["criteria"] for r in rows),
             "judges": sorted({r["judge"] for r in rows if r["judge"]}),
         }
+        if snapshot.get("repeat", 1) > 1:
+            header["labels"][label]["repeat"] = snapshot["repeat"]
         records += rows
     return [header, *records]
 
@@ -661,7 +703,7 @@ def task_scores(record: dict) -> dict:
         "reworked": sum(s["attempts"] > 1 for s in record["subtasks"]),
         "non_critical": non_critical,
         "judge_cost_usd": record["judge_cost_usd"],
-    }
+    } | ({"pass": record["pass"]} if "pass" in record else {})
 
 
 def _defined(per: list[dict], key: str) -> list[float]:
@@ -722,11 +764,195 @@ def paired(a: list[dict], b: list[dict]) -> dict:
     }
 
 
-def score_records(records: list[dict]) -> dict:
-    header, rows = records[0], records[1:]
-    per = {
-        label: [task_scores(r) for r in rows if r["label"] == label] for label in header["labels"]
+def passes_of(header: dict, label: str, rows: Sequence[dict]) -> int:
+    """How many passes a label ran: what it recorded, and at least the highest pass its
+    records hold (1 for records from before passes)."""
+    seen = max((r.get("pass", 1) for r in rows), default=1)
+    return max(header["labels"][label].get("repeat", 1), seen)
+
+
+def task_results(rows: Sequence[dict], per: Sequence[dict], passes: int) -> list[dict]:
+    """Each task's success in each pass (``rows`` and their ``task_scores``, one label),
+    in task order. "every" is whether it succeeded in every pass, "any" in at least one;
+    both are None when some pass has no result (no record, or a completed run the judge
+    never saw), so the two are always over the same tasks."""
+    tasks: dict[str, dict] = {}
+    for record, p in zip(rows, per, strict=True):
+        task = tasks.setdefault(
+            record["id"],
+            {
+                "id": record["id"],
+                "category": record["category"],
+                "held_out": bool(record["task"].get("held_out", False)),
+                "results": [None] * passes,
+            },
+        )
+        task["results"][record.get("pass", 1) - 1] = p["success"]
+    out = []
+    for task in sorted(tasks.values(), key=lambda t: t["id"]):
+        results = task["results"]
+        known = None not in results
+        every = all(results) if known else None
+        out.append(task | {"every": every, "any": any(results) if known else None})
+    return out
+
+
+def split_scores(tasks: Sequence[dict], passes: int) -> dict:
+    """Success over a set of tasks, counted in tasks: in every run, in at least one, and in
+    each pass (over the tasks that pass has a result for), each with a Wilson interval.
+    ``varied`` lists the tasks whose result changed between passes; ``incomplete`` those
+    left out of the first two for want of a result in some pass."""
+    known = [t for t in tasks if t["every"] is not None]
+    return {
+        "tasks": len(tasks),
+        "every": _rate([t["every"] for t in known]),
+        "any": _rate([t["any"] for t in known]),
+        "by_pass": [
+            _rate([t["results"][i] for t in tasks if t["results"][i] is not None])
+            for i in range(passes)
+        ],
+        "varied": [t["id"] for t in known if t["every"] != t["any"]],
+        "incomplete": [t["id"] for t in tasks if t["every"] is None],
     }
+
+
+def across_passes(tasks: list[dict], passes: int) -> dict:
+    """A label's tasks across its passes: each task's results, and success over the dev
+    tasks and the held-out ones apart, and over both when there are both. Held-out tasks
+    are never used to change the agent, so a gap between the two measures how much the
+    agent was fitted to the dev tasks."""
+    groups = {
+        "dev": [t for t in tasks if not t["held_out"]],
+        "held_out": [t for t in tasks if t["held_out"]],
+    }
+    splits = {name: split_scores(group, passes) for name, group in groups.items() if group}
+    if len(splits) == 2:
+        splits["all"] = split_scores(tasks, passes)
+    return {"passes": passes, "tasks": tasks, "splits": splits}
+
+
+def baseline_scores(
+    baseline: list[dict], after: dict[str, list[dict]], passes: dict[str, int]
+) -> dict:
+    """Each label's tasks (``task_results``) beside an earlier run's under the same label.
+
+    A task's result before is its success in the baseline (in every pass, if the baseline
+    ran more than one). Over the tasks both runs have a result for: success before, in
+    each pass after, in every run and in at least one, and per pass an exact McNemar test
+    against before, which pairs the two results of each task (the tasks that passed only
+    before, only after, and the p-value). Each pass is one run, as the baseline's is, so
+    it is the pass that is tested: success in every run of several is stricter than in
+    one, and success in at least one more lenient.
+    """
+    header, rows = baseline[0], baseline[1:]
+    scored = score_records(baseline)
+    out: dict = {"run_id": header["run_id"], "scoring": scored.get("scoring", [1]), "labels": {}}
+    for label, tasks in after.items():
+        if label not in header["labels"]:
+            continue
+        mine = [r for r in rows if r["label"] == label]
+        ran = task_results(mine, scored["tasks"][label], passes_of(header, label, mine))
+        before = {t["id"]: t["every"] for t in ran}
+        both = [t for t in tasks if t["every"] is not None and before.get(t["id"]) is not None]
+        was = [before[t["id"]] for t in both]
+        paired_passes = []
+        for i in range(passes[label]):
+            now = [t["results"][i] for t in both]
+            test = metrics.mcnemar_exact(was, now) if both else None
+            paired_passes.append(
+                {
+                    "pass": i + 1,
+                    "only_before": [
+                        t["id"] for t, w, n in zip(both, was, now, strict=True) if w and not n
+                    ],
+                    "only_after": [
+                        t["id"] for t, w, n in zip(both, was, now, strict=True) if n and not w
+                    ],
+                    "p_value": None if test is None else test.p_value,
+                }
+            )
+        out["labels"][label] = {
+            "collected": header["labels"][label]["collected"],
+            "before": {t["id"]: before[t["id"]] for t in tasks if t["id"] in before},
+            "n": len(both),
+            "success_before": _rate(was),
+            "by_pass": [_rate([t["results"][i] for t in both]) for i in range(passes[label])],
+            "every": _rate([t["every"] for t in both]),
+            "any": _rate([t["any"] for t in both]),
+            "paired": paired_passes,
+            "not_in_baseline": [t["id"] for t in tasks if t["id"] not in before],
+        }
+    return out
+
+
+def judge_agreement(rows: Sequence[dict], grades: Sequence[dict]) -> dict:
+    """The task judge's criterion verdicts against a person's blind grades of the same
+    outputs (``python -m dataset.grade --kind tasks``).
+
+    A grade joins the verdict on its criterion in the task run it was given for
+    (``agent_task_id``: a run's outputs never change); the latest grade of a verdict
+    wins. A criterion the scoring rules decided without the judge has no verdict of the
+    judge's to check, so it is left out. Raw agreement has a Wilson interval; kappa is
+    Cohen's (``metrics.cohens_kappa``). The confusion counts read judge by person.
+    """
+    graded = {(g["agent_task_id"], g["criterion"]): g for g in grades}
+    pairs: list[tuple[dict, dict, dict]] = []
+    for r in rows:
+        if not r["criteria"]:
+            continue
+        decided = {c.id for c in decided_criteria(AgentTask.model_validate(r["task"]), r)}
+        for c in r["criteria"]:
+            grade = graded.get((r["agent_task_id"], c["id"]))
+            if grade is not None and c["id"] not in decided:
+                pairs.append((r, c, grade))
+    judge = [c["passed"] for _, c, _ in pairs]
+    person = [g["passed"] for _, _, g in pairs]
+    both = list(zip(judge, person, strict=True))
+
+    def count(j: bool, p: bool) -> int:
+        return sum(pair == (j, p) for pair in both)
+
+    disagreements = [
+        {
+            "label": r["label"],
+            "pass": r.get("pass", 1),
+            "id": r["id"],
+            "criterion": c["id"],
+            "category": r["category"],
+            "judge_pass": c["passed"],
+            "person_pass": g["passed"],
+            "note": g.get("note", ""),
+        }
+        for r, c, g in pairs
+        if c["passed"] != g["passed"]
+    ]
+    disagreements.sort(key=lambda d: (d["label"], d["pass"], d["id"], d["criterion"]))
+    return {
+        "n": len(pairs),
+        "agreement": _rate([j == p for j, p in both]),
+        "kappa": metrics.cohens_kappa(judge, person) if pairs else None,
+        "confusion": {
+            "judge_pass": {"person_pass": count(True, True), "person_fail": count(True, False)},
+            "judge_fail": {"person_pass": count(False, True), "person_fail": count(False, False)},
+        },
+        "disagreements": disagreements,
+    }
+
+
+def score_records(
+    records: list[dict],
+    *,
+    grades: Sequence[dict] = (),
+    baseline: list[dict] | None = None,
+) -> dict:
+    """Every number of the report, from the records alone (and the grades and baseline
+    records, when given). What a published single-pass run's report holds is unchanged:
+    results across passes appear only for a run of several passes, with held-out tasks
+    or with a baseline, and judge agreement only for records scored under version 3, the
+    version blind grading is for."""
+    header, rows = records[0], records[1:]
+    by_label = {label: [r for r in rows if r["label"] == label] for label in header["labels"]}
+    per = {label: [task_scores(r) for r in mine] for label, mine in by_label.items()}
     scores: dict = {
         "labels": {label: label_scores(p) for label, p in per.items()},
         "tasks": per,
@@ -737,6 +963,17 @@ def score_records(records: list[dict]) -> dict:
         scores["scoring"] = versions
     if "cross" in per and "same" in per:
         scores["cross_vs_same"] = paired(per["cross"], per["same"])
+    passes = {label: passes_of(header, label, mine) for label, mine in by_label.items()}
+    results = {label: task_results(by_label[label], per[label], passes[label]) for label in per}
+    held_out = any(t["held_out"] for tasks in results.values() for t in tasks)
+    if max(passes.values(), default=1) > 1 or held_out or baseline:
+        scores["across_passes"] = {
+            label: across_passes(tasks, passes[label]) for label, tasks in results.items()
+        }
+    if baseline:
+        scores["baseline"] = baseline_scores(baseline, results, passes)
+    if any(scoring_version(r) >= ISOLATED_JUDGE for r in rows):
+        scores["agreement"] = judge_agreement(rows, grades)
     return scores
 
 
@@ -770,6 +1007,7 @@ def task_diagnostics(record: dict, budgets: dict[str, int] | None = None) -> dic
     return {
         "id": record["id"],
         "label": record["label"],
+        "pass": record.get("pass", 1),
         "outcome": record["outcome"],
         "plan_size": metrics.plan_size(plan),
         "specialists": None if plan is None else [s.specialist for s in plan],
@@ -824,7 +1062,7 @@ def label_diagnostics(per: Sequence[dict]) -> dict:
         "critical": _total([p["critical"] for p in per]),
         "files": {"k": sum(files), "n": len(files)} if files else None,
         "completed_without_file": sorted(
-            f"{p['label']} {p['id']}"
+            f"{p['label']} {p['id']}" + (f" pass {p['pass']}" if p.get("pass", 1) > 1 else "")
             for p in per
             if p["outcome"] == "completed" and not all(p["files"].values())
         ),
@@ -907,6 +1145,13 @@ def main(
         help="env: JUDGE_PROVIDER/JUDGE_MODEL (default claude-haiku-4-5); fake: scripted, $0",
     )
     run.add_argument("--allow-same-provider-judge", action="store_true")
+    run.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        metavar="N",
+        help="run every task N times, pass by pass: each task once before the next pass",
+    )
     score = sub.add_parser("score", help="score a run or a records file; never calls anything")
     source = score.add_mutually_exclusive_group(required=True)
     source.add_argument("--run-id")
@@ -920,6 +1165,18 @@ def main(
         type=int,
         choices=range(1, SCORING_VERSION + 1),
         help="score every record under these rules, not the ones it was collected under",
+    )
+    score.add_argument(
+        "--baseline",
+        type=Path,
+        help="an earlier run's agent-records.jsonl to compare with, task by task",
+    )
+    score.add_argument(
+        "--grades",
+        type=Path,
+        default=Path("golden/task_grades.jsonl"),
+        help="a person's blind grades of task-judge verdicts (python -m dataset.grade --kind"
+        " tasks), for the judge's agreement under scoring version 3",
     )
     diagnose = sub.add_parser(
         "diagnose",
@@ -939,6 +1196,8 @@ def main(
         return 0
 
     if args.command == "run":
+        if args.repeat < 1:
+            parser.error("--repeat must be at least 1")
         load_env(Path(".env"))
         url = args.agent or os.environ.get("AGENT_URL")
         if not url and agent_client is None:
@@ -957,14 +1216,19 @@ def main(
             print(f"left out {len(held)} held-out tasks (--include-held-out runs them)")
             if not tasks:
                 parser.error(f"every task in {args.tasks} is held out")
-        users = {t.id: user_id(args.run_id, args.label, t.id) for t in tasks}
+        users = {t.id: user_id(args.run_id, args.label, t.id, args.repeat) for t in tasks}
         if too_long := sorted(i for i, u in users.items() if len(u) > MAX_USER_ID):
             parser.error(f"--run-id is too long: user ids for {too_long} pass {MAX_USER_ID} chars")
         run_dir = args.runs / args.run_id
         budget = Budget(args.max_cost_usd)
         with agent_client or httpx.Client(base_url=url, timeout=30) as agent:
             config = open_label(
-                agent, run_dir, args.label, args.tasks, reserve=args.task_reserve_usd
+                agent,
+                run_dir,
+                args.label,
+                args.tasks,
+                reserve=args.task_reserve_usd,
+                repeat=args.repeat,
             )
             needs_rag = any(
                 tool.startswith("rag_") for t in tasks for e in t.must_call for tool in e.tools
@@ -983,15 +1247,21 @@ def main(
                 args.label,
                 run_dir,
                 reserve=reserve,
+                repeat=args.repeat,
                 notional=mock,
                 sleep=sleep,
                 clock=clock,
             )
 
-    if args.records:
-        records = read_jsonl(args.records)
+    def agent_records(path: Path) -> list[dict]:
+        records = read_jsonl(path)
         if not records or records[0].get("record") != "run" or "labels" not in records[0]:
-            parser.error(f"{args.records} isn't an agent records file written by score")
+            parser.error(f"{path} isn't an agent records file written by score")
+        return records
+
+    baseline = agent_records(args.baseline) if args.baseline else None
+    if args.records:
+        records = agent_records(args.records)
         out = args.out or args.records.parent
     else:
         records = build_records(args.runs / args.run_id)
@@ -1006,9 +1276,8 @@ def main(
                 "tasks again"
             )
         records = [records[0], *({**r, "scoring": args.scoring} for r in records[1:])]
-    written = report.write_agent(
-        records, score_records(records), out, with_records=not args.records
-    )
+    scores = score_records(records, grades=read_jsonl(args.grades), baseline=baseline)
+    written = report.write_agent(records, scores, out, with_records=not args.records)
     print("\n".join(f"wrote {path}" for path in written))
     return 0
 

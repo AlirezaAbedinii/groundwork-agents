@@ -221,3 +221,45 @@ t11 c5, passed criteria about the answer on files the final output only named. T
 recorded as judge errors and left as collected, not edited. Under version 3 the pilot's
 t01 and t16 would be judged on the same inputs as before: t01's criteria all name its
 one file, and t16 wrote no file.
+
+## Addendum, 2026-12-03: repeated runs, results across them, and the task judge checked by a person
+
+One run per task can't tell a task that passes from one that passes sometimes: models
+sample, and the same task has gone both ways between runs. The task judge, unlike the
+answer judge (ADR 0006), had never been compared with a person.
+
+- **Passes.** `agent_eval run --repeat N` runs every task N times, pass by pass: each
+  task once before the next pass starts. A cap that stops the run then leaves whole
+  passes and a partial last one, not some tasks run twice beside others never run.
+  Each record carries its `pass`. From the second pass on, a task runs under a user of
+  its own (`eval-<run>-<label>-<task>-p<k>`), so memories from its earlier runs don't
+  shape its plan. The label records N, and a resume must ask for the same N.
+- **Two measures, over tasks.** A task passes in every run when it succeeded in each
+  pass, and in at least one when it succeeded in any. Each is a share of tasks with a
+  95 % Wilson interval, beside each pass's own share. The tasks between the two measures
+  are listed as varied: that is the variance between runs. A task with no result in some
+  pass (no record, or no verdict) is left out of both measures and named, so both are
+  over the same tasks.
+- **Dev and held-out apart.** Held-out tasks are never used to change the agent, so
+  they are reported separately, and a gap between the two is reported as such.
+- **Before and after.** `score --baseline <records>` compares task by task with an
+  earlier run's records under the same label. Each pass is tested against the baseline
+  with an exact McNemar test, which pairs each task's two results. The baseline ran
+  once, so each pass is a like-for-like comparison. "Every run" of two is stricter
+  than one run, and "at least one" is more lenient, so neither is tested. The report
+  names both runs' scoring versions and says when they differ, since a task's change
+  can then come from the rules.
+- **The judge checked by a person.** `python -m dataset.grade --kind tasks` samples
+  about 30 criterion verdicts from a run scored under version 3. The sample is
+  stratified by task category and the judge's verdict, with a fixed seed, so both
+  verdicts appear in the run's proportions. The person sees what the judge saw for that
+  criterion: the request, the criterion and only the outputs it is about. They don't see
+  the verdict, the reasoning, the label or whether the criterion is critical. Criteria
+  the rules decided without the judge are never sampled. Each grade is stored in
+  `golden/task_grades.jsonl` with the agent task id of the run it was given for, and
+  `score` joins on that id. The report gives raw agreement with its interval, the
+  confusion counts, Cohen's κ and every disagreement. Version 1 and 2 runs aren't graded
+  this way, since one call there saw every output.
+- **Published reports.** None of these sections appears in the report of a single-pass
+  run without held-out tasks or a baseline, nor agreement for records under versions 1
+  and 2. So the published run re-scores byte for byte.

@@ -223,6 +223,24 @@ keeps the cost measured. `rag_ask` spends in the RAG service, under neither limi
 and is counted when the task ends
 ([ADR 0008](../docs/decisions/0008-agent-evaluation.md), addendum of 2026-11-21).
 
+**Repeated runs and the task judge's check.** `--repeat N` runs every task N times,
+pass by pass, each pass under users of its own. The report then gives each task's
+result in every pass, and success counted in tasks two ways: passed in every run, and
+passed in at least one. Each comes with a Wilson interval, with dev and held-out tasks
+apart. `--baseline` compares task by task with an earlier run's records, each pass
+against it with an exact McNemar test. To check the task judge, a person grades about
+30 of its criterion verdicts blind, stratified by category and verdict (scoring version
+3). They see what the judge saw for each criterion, never its verdict. The grades go to
+`golden/task_grades.jsonl`, and `score` reports raw agreement, the confusion counts and
+Cohen's κ ([ADR 0008](../docs/decisions/0008-agent-evaluation.md), addendum of
+2026-12-03):
+
+```bash
+.venv/bin/python -m agent_eval run --label cross --run-id my-run --max-cost-usd 3.00 --repeat 2
+.venv/bin/python -m dataset.grade --kind tasks --run-id my-run      # blind, about 30 verdicts
+.venv/bin/python -m agent_eval score --run-id my-run --baseline reports/agent-records.jsonl
+```
+
 **Comparing retrieval configurations.** `rag_eval ablate` searches the answerable
 questions once per arm of an arms file ([`ablation/arms.json`](ablation/arms.json)):
 each arm is a mode on a RAG service started with the arm's settings, and names the
@@ -367,11 +385,11 @@ test split.
 |---|---|
 | `schemas.py` | Golden questions, agent tasks, judge verdicts and metric results |
 | `textnorm.py` | How a quote is matched against chunk text, for labels and scoring alike |
-| `golden/` | The golden set, its [schema and rules](golden/SCHEMA.md), the targeted candidates awaiting review, the human grades and the rejected drafts |
+| `golden/` | The golden set, its [schema and rules](golden/SCHEMA.md), the targeted candidates awaiting review, the human grades of answers and of task verdicts, and the rejected drafts |
 | `tasks/` | The agent tasks and the two keyless smoke tasks |
 | `dataset/validate.py` | Checks the golden set against the schema, the corpus files and the served chunks, and the agent tasks against the agent's tools |
 | `dataset/synthesize.py`, `dataset/review.py` | Draft synthetic candidates from single chunks (paid), and accept, edit or reject them by hand; `review.py --targeted` checks the targeted candidates in place |
-| `dataset/grade.py` | Grades a sample of judged answers by hand, blind to the judge, for the judge-human κ |
+| `dataset/grade.py` | Grades a sample of the judge's verdicts by hand, blind to the judge: RAG answers, or agent task criteria (`--kind tasks`), for the judge-human κ |
 | `llm.py`, `budget.py` | Structured completions from OpenAI or Anthropic, priced, under a spending cap |
 | `metrics.py` | Retrieval, refusal, answer, agreement, paired-comparison and agent metrics: pure functions over recorded runs |
 | `judge.py`, `judge_prompts.py` | Correctness, faithfulness and task-rubric verdicts from another provider's model, cached by prompt version |

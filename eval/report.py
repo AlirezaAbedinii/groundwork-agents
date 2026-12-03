@@ -872,12 +872,18 @@ def _agent_results(scores: dict, labels: list[str]) -> list[str]:
     return _table(["", *labels], rows)
 
 
+def _pass_fail(success: bool | None) -> str:
+    return "n/a" if success is None else ("pass" if success else "fail")
+
+
 def _agent_tasks(scores: dict, label: str) -> list[str]:
     rows = []
+    passes = any(p.get("pass", 1) > 1 for p in scores["tasks"][label])
     for p in scores["tasks"][label]:
-        success = "n/a" if p["success"] is None else ("pass" if p["success"] else "fail")
+        success = _pass_fail(p["success"])
         rows.append(
-            [
+            ([str(p["pass"])] if passes else [])
+            + [
                 p["id"],
                 p["category"],
                 p["outcome"],
@@ -892,17 +898,196 @@ def _agent_tasks(scores: dict, label: str) -> list[str]:
                 f"`{p['agent_task_id']}`",
             ]
         )
-    header = ["task", "category", "outcome", "success", "must-call recall", "precision"]
+    header = ["pass"] if passes else []
+    header += ["task", "category", "outcome", "success", "must-call recall", "precision"]
     header += ["error rate", "forbidden", "cost", "wall-clock", "escalations", "agent task"]
     return _table(header, rows)
 
 
+SPLIT_NAMES = {"dev": "dev", "held_out": "held out", "all": "all"}
+
+
+def _ids(ids: list[str]) -> str:
+    return ", ".join(ids) or "none"
+
+
+def _across_passes(scores: dict, labels: list[str]) -> list[str]:
+    across, baseline = scores["across_passes"], scores.get("baseline")
+    lines = ["", "## Task success across passes"]
+    for label in labels:
+        info = across[label]
+        passes = info["passes"]
+        before = baseline["labels"].get(label) if baseline else None
+        rows = [
+            [
+                SPLIT_NAMES[name],
+                str(s["tasks"]),
+                _rate_text(s["every"]),
+                _rate_text(s["any"]),
+                *(_rate_text(r) for r in s["by_pass"]),
+                _ids(s["varied"]),
+            ]
+            for name, s in info["splits"].items()
+        ]
+        header = ["tasks", "n", "passed in every run", "passed in at least one"]
+        header += [f"pass {i}" for i in range(1, passes + 1)] + ["varied between passes"]
+        how = (
+            "one pass"
+            if passes == 1
+            else f"{passes} passes, run pass by pass (every task once before the next pass "
+            "began), each run under a user of its own"
+        )
+        lines += ["", f"**{label}**: {how}.", "", *_table(header, rows)]
+        if incomplete := [i for s in info["splits"].values() for i in s["incomplete"]]:
+            lines += [
+                "",
+                f"Left out of both shares, with no result in some pass: "
+                f"{_ids(sorted(set(incomplete)))}.",
+            ]
+        task_header = ["task", "set", "category"] + (["before"] if before else [])
+        task_header += [f"pass {i}" for i in range(1, passes + 1)]
+        task_header += ["every run", "at least one"]
+        task_rows = [
+            [
+                t["id"],
+                SPLIT_NAMES["held_out" if t["held_out"] else "dev"],
+                t["category"],
+                *([_pass_fail(before["before"].get(t["id"]))] if before else []),
+                *(_pass_fail(r) for r in t["results"]),
+                _pass_fail(t["every"]),
+                _pass_fail(t["any"]),
+            ]
+            for t in info["tasks"]
+        ]
+        lines += ["", *_table(task_header, task_rows)]
+    lines += [
+        "",
+        "A task passes in every run when it succeeded in each pass, and in at least one when "
+        "it succeeded in any; the gap between the two is the variance between runs, and its "
+        "tasks are listed as varied. Shares are over tasks, with 95 % Wilson intervals; each "
+        "pass's share is over the tasks that pass has a result for. Held-out tasks are never "
+        "used to change the agent (ADR 0008), so they are reported apart from the dev tasks: "
+        "success much lower on them than on the dev tasks would mean the agent was fitted to "
+        "the dev tasks.",
+    ]
+    return lines
+
+
+def _versions(versions: list[int]) -> str:
+    return ", ".join(map(str, versions))
+
+
+def _baseline_section(scores: dict, labels: list[str]) -> list[str]:
+    baseline = scores["baseline"]
+    lines = ["", "## Before and after"]
+    after = scores.get("scoring", [1])
+    for label in labels:
+        b = baseline["labels"].get(label)
+        if b is None:
+            lines += ["", f"Run `{baseline['run_id']}` has no label {label} to compare with."]
+            continue
+        rows = [
+            [f"before (`{baseline['run_id']}`)", _rate_text(b["success_before"])],
+            *([f"after, pass {i}", _rate_text(r)] for i, r in enumerate(b["by_pass"], start=1)),
+            ["after, every run", _rate_text(b["every"])],
+            ["after, at least one", _rate_text(b["any"])],
+        ]
+        paired = [
+            [str(p["pass"]), _ids(p["only_before"]), _ids(p["only_after"]), f"{p['p_value']:.3f}"]
+            for p in b["paired"]
+            if p["p_value"] is not None
+        ]
+        lines += [
+            "",
+            f"**{label}**, against run `{baseline['run_id']}` (collected {b['collected']}), on "
+            f"the {b['n']} tasks both runs have a result for:",
+            "",
+            *_table(["", "tasks passed"], rows),
+        ]
+        if paired:
+            lines += [
+                "",
+                "Each pass against before, task by task (exact McNemar test):",
+                "",
+                *_table(["pass", "passed only before", "passed only after", "p"], paired),
+            ]
+        if b["not_in_baseline"]:
+            lines += ["", f"Not in the baseline: {_ids(b['not_in_baseline'])}."]
+    lines += [
+        "",
+        f"Scoring rules: before, version {_versions(baseline['scoring'])}; after, version "
+        f"{_versions(after)}.",
+    ]
+    if baseline["scoring"] != after:
+        lines[-1] += (
+            " The rules differ (ADR 0008), so a task's change can come from the rules as well "
+            "as from the agent."
+        )
+    return lines
+
+
+def _agreement_section(scores: dict, run_id: str) -> list[str]:
+    agreement = scores["agreement"]
+    lines = ["", "## Task judge agreement with a person", ""]
+    if not agreement["n"]:
+        return lines + [
+            "No blind grades for this run yet: `python -m dataset.grade --kind tasks --run-id "
+            f"{run_id}` samples about 30 verdicts, stratified by category and verdict."
+        ]
+    kappa = agreement["kappa"]
+    kappa_text = "n/a (both raters constant)" if kappa is None else f"{kappa:.3f}"
+    confusion = agreement["confusion"]
+    lines += [
+        f"{agreement['n']} criterion verdicts graded pass or fail by a person who saw what the "
+        "judge saw for each (the request, the criterion and the outputs it is about), but not "
+        f"the judge's verdict: raw agreement {_rate_text(agreement['agreement'])}, Cohen's κ "
+        f"{kappa_text}. With this few verdicts, κ is a coarse check.",
+        "",
+        *_table(
+            ["", "person: pass", "person: fail"],
+            [
+                [
+                    f"judge: {side}",
+                    str(confusion[f"judge_{side}"]["person_pass"]),
+                    str(confusion[f"judge_{side}"]["person_fail"]),
+                ]
+                for side in ("pass", "fail")
+            ],
+        ),
+    ]
+    if disagreements := agreement["disagreements"]:
+        lines += [
+            "",
+            "Where they disagree:",
+            "",
+            *_table(
+                ["label", "pass", "task", "criterion", "category", "judge", "person", "note"],
+                [
+                    [
+                        d["label"],
+                        str(d["pass"]),
+                        d["id"],
+                        d["criterion"],
+                        d["category"],
+                        _pass_fail(d["judge_pass"]),
+                        _pass_fail(d["person_pass"]),
+                        d["note"].replace("|", "\\|") or "-",
+                    ]
+                    for d in disagreements
+                ],
+            ),
+        ]
+    return lines
+
+
 def agent_markdown(header: dict, scores: dict) -> str:
     labels = list(header["labels"])
+    passes = max((a["passes"] for a in scores.get("across_passes", {}).values()), default=1)
+    runs = "once per label" if passes == 1 else f"{passes} times per label, pass by pass,"
     lines = [
         "# Agent evaluation",
         "",
-        f"Run `{header['run_id']}`. Each task runs once per label through the agent API, "
+        f"Run `{header['run_id']}`. Each task runs {runs} through the agent API, "
         "under a user of its own so that no task's memories reach another's plan. Tool calls "
         "are scored from the agent's invocation log; the outcome comes from a rubric judge "
         "that sees only the outputs: the final answer, the files the run wrote and, when a "
@@ -963,6 +1148,10 @@ def agent_markdown(header: dict, scores: dict) -> str:
             "each criterion is about: the final output for a criterion about the answer, its "
             "file for one about a file, and every output for one about the work as a whole.",
         ]
+    if "across_passes" in scores:
+        lines += _across_passes(scores, labels)
+    if "baseline" in scores:
+        lines += _baseline_section(scores, labels)
     if pair := scores["cross_vs_same"]:
         only_cross = ", ".join(pair["only_first"]) or "none"
         only_same = ", ".join(pair["only_second"]) or "none"
@@ -986,6 +1175,8 @@ def agent_markdown(header: dict, scores: dict) -> str:
         for c in categories
     ]
     lines += ["", "## Task success by category", "", *_table(["category", *labels], by)]
+    if "agreement" in scores:
+        lines += _agreement_section(scores, header["run_id"])
     for label in labels:
         lines += ["", f"## Per task: {label}", "", *_agent_tasks(scores, label)]
     return "\n".join(lines) + "\n"
@@ -1082,9 +1273,12 @@ def diagnostics_markdown(diagnostics: dict) -> str:
         ]
         for tool, t in diagnostics["all"]["by_tool"].items()
     ]
+    every = [p for label in labels for p in diagnostics["tasks"][label]]
+    passes = any(p.get("pass", 1) > 1 for p in every)
     runs = [
         [
             p["label"],
+            *([str(p["pass"])] if passes else []),
             p["id"],
             p["outcome"],
             _sequence(p["specialists"]),
@@ -1095,8 +1289,7 @@ def diagnostics_markdown(diagnostics: dict) -> str:
             _share_text(p["critical"]),
             _files_text(p["files"]),
         ]
-        for label in labels
-        for p in diagnostics["tasks"][label]
+        for p in every
     ]
     lines = [
         "# Agent diagnostics",
@@ -1126,6 +1319,7 @@ def diagnostics_markdown(diagnostics: dict) -> str:
         *_table(
             [
                 "label",
+                *(["pass"] if passes else []),
                 "task",
                 "outcome",
                 "plan",

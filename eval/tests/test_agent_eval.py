@@ -8,6 +8,7 @@ Every number below is worked out in a comment.
 """
 
 import json
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -17,6 +18,7 @@ import httpx2  # the Anthropic SDK's fork of httpx
 import pytest
 
 import agent_eval
+import metrics
 import report
 from budget import Budget, BudgetExceeded
 from judge import Judge
@@ -322,11 +324,12 @@ def raw(tmp_path, label="cross", run_id="run1") -> dict[str, dict]:
     return {r["id"]: r for r in agent_eval.read_jsonl(path)}
 
 
-def score(tmp_path, run_id="run1") -> dict:
+def score(tmp_path, run_id="run1", *extra) -> dict:
     out = tmp_path / "report"
-    agent_eval.main(
-        ["score", "--run-id", run_id, "--runs", str(tmp_path / "runs"), "--out", str(out)]
-    )
+    args = ["score", "--run-id", run_id, "--runs", str(tmp_path / "runs"), "--out", str(out)]
+    # no grades unless a test writes them, whatever golden/ holds
+    grades = ["--grades", str(tmp_path / "task_grades.jsonl")]
+    agent_eval.main([*args, *grades, *extra])
     return json.loads((out / "agent.json").read_text())
 
 
@@ -1259,3 +1262,341 @@ def test_scoring_3_refuses_records_collected_under_an_earlier_version(
     agent_eval.main(["score", "--run-id", "run1", *runs, "--scoring", "3", "--out", str(out)])
     assert json.loads((out / "agent.json").read_text())["scores"]["scoring"] == [3]
     assert "Scoring rules version 3" in (out / "agent.md").read_text()
+
+
+# --- repeated runs: passes, results across them, a baseline, the judge's agreement ------
+
+
+def judge_by_pass(fail_first: set[str]) -> FakeJudge:
+    """Fails every criterion of the requests in ``fail_first`` the first time each is
+    judged, and passes everything else: a task that fails its first pass only."""
+    seen: Counter[str] = Counter()
+
+    def verdict(request, outputs, criteria) -> TaskVerdict:
+        seen[request] += 1
+        passed = not (request in fail_first and seen[request] == 1)
+        return TaskVerdict(
+            criteria=[CriterionVerdict(id=c.id, reasoning="", passed=passed) for c in criteria]
+        )
+
+    return FakeJudge(task=verdict)
+
+
+def users(fake: FakeAgent) -> list[str]:
+    return [p["user_id"] for p in fake.posts]
+
+
+def test_repeat_runs_every_task_once_before_the_next_pass(tmp_path, tasks_file):
+    fake = FakeAgent(scripts())
+    assert run(tmp_path, tasks_file, fake, "--repeat", "2") == 0
+    assert users(fake) == [
+        "eval-run1-cross-t01",
+        "eval-run1-cross-t02",
+        "eval-run1-cross-t03",
+        "eval-run1-cross-t01-p2",
+        "eval-run1-cross-t02-p2",
+        "eval-run1-cross-t03-p2",
+    ]
+    rows = agent_eval.read_jsonl(tmp_path / "runs" / "run1" / "agent-cross.jsonl")
+    assert [(r["id"], r["pass"]) for r in rows] == [
+        ("t01", 1),
+        ("t02", 1),
+        ("t03", 1),
+        ("t01", 2),
+        ("t02", 2),
+        ("t03", 2),
+    ]
+    run_json = json.loads((tmp_path / "runs" / "run1" / "agent-run.json").read_text())
+    assert run_json["labels"]["cross"]["repeat"] == 2
+    records = agent_eval.build_records(tmp_path / "runs" / "run1")
+    assert records[0]["labels"]["cross"]["repeat"] == 2
+    assert [(r["pass"], r["id"]) for r in records[1:]] == [
+        (1, "t01"),
+        (1, "t02"),
+        (1, "t03"),
+        (2, "t01"),
+        (2, "t02"),
+        (2, "t03"),
+    ]
+    assert len({r["agent_task_id"] for r in records[1:]}) == 6  # six runs of the agent
+
+
+def test_a_cap_can_stop_a_pass_and_a_resume_finishes_it(tmp_path, tasks_file, capsys):
+    # Each task is held to the $0.25 reserve before it starts; t01 spends 0.0204, t02 0.01.
+    # Pass 1: t01 (0.25 <= 0.29), t02 (0.0204 + 0.25); pass 2: t01 (0.0304 + 0.25); pass 2's
+    # t02 would need 0.0508 + 0.25 > 0.29.
+    fake = FakeAgent(scripts())
+    assert run(tmp_path, tasks_file, fake, "--ids", "t01,t02", "--repeat", "2", cap="0.29") == 1
+    assert "stopped" in capsys.readouterr().out
+    assert users(fake) == ["eval-run1-cross-t01", "eval-run1-cross-t02", "eval-run1-cross-t01-p2"]
+    # the resume runs only what is left: pass 2's t02
+    assert run(tmp_path, tasks_file, fake, "--ids", "t01,t02", "--repeat", "2", cap="0.29") == 0
+    assert users(fake)[3:] == ["eval-run1-cross-t02-p2"]
+    records = agent_eval.build_records(tmp_path / "runs" / "run1")
+    assert [(r["pass"], r["id"]) for r in records[1:]] == [
+        (1, "t01"),
+        (1, "t02"),
+        (2, "t01"),
+        (2, "t02"),
+    ]
+
+
+def test_a_resume_must_ask_for_the_same_number_of_passes(tmp_path, tasks_file):
+    run(tmp_path, tasks_file, FakeAgent(scripts()), "--repeat", "2")
+    with pytest.raises(SystemExit, match="began with --repeat 2"):
+        run(tmp_path, tasks_file, FakeAgent(scripts()))
+    # a label begun before passes existed resumes as one pass
+    run(tmp_path, tasks_file, FakeAgent(scripts()), run_id="old")
+    path = tmp_path / "runs" / "old" / "agent-run.json"
+    began = json.loads(path.read_text())
+    del began["labels"]["cross"]["repeat"]
+    path.write_text(json.dumps(began))
+    again = FakeAgent(scripts())
+    assert run(tmp_path, tasks_file, again, run_id="old") == 0
+    assert again.posts == []  # everything was recorded
+
+
+def test_later_passes_run_under_users_of_their_own(tmp_path, tasks_file, capsys):
+    assert agent_eval.user_id("r", "cross", "t01") == "eval-r-cross-t01"  # as before passes
+    assert agent_eval.user_id("r", "cross", "t01", 2) == "eval-r-cross-t01-p2"
+    # eval- (5) + 49 + -cross- (7) + t01 (3) is the limit's 64 characters; -p2 passes it
+    assert run(tmp_path, tasks_file, FakeAgent(scripts()), run_id="r" * 49) == 0
+    with pytest.raises(SystemExit) as exc:
+        run(tmp_path, tasks_file, FakeAgent(scripts()), "--repeat", "2", run_id="s" * 49)
+    assert exc.value.code == 2
+    assert "--run-id is too long" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as exc:
+        run(tmp_path, tasks_file, FakeAgent(scripts()), "--repeat", "0")
+    assert exc.value.code == 2
+
+
+def test_success_across_passes_in_every_run_and_in_at_least_one(tmp_path, tasks_file):
+    # t01 passes both passes; t02 fails its first and passes its second; t03 times out twice
+    judge = judge_by_pass({TASKS[1]["request"]})
+    run(tmp_path, tasks_file, FakeAgent(scripts()), "--repeat", "2", judge=judge)
+    scores = score(tmp_path)["scores"]
+    success = scores["labels"]["cross"]["success"]
+    assert (success["k"], success["n"]) == (3, 6)  # over every task run
+    across = scores["across_passes"]["cross"]
+    assert across["passes"] == 2
+    assert [(t["id"], t["results"], t["every"], t["any"]) for t in across["tasks"]] == [
+        ("t01", [True, True], True, True),
+        ("t02", [False, True], False, True),
+        ("t03", [False, False], False, False),
+    ]
+    assert list(across["splits"]) == ["dev"]  # no held-out task
+    dev = across["splits"]["dev"]
+    assert (dev["tasks"], dev["every"]["k"], dev["every"]["n"]) == (3, 1, 3)
+    assert (dev["any"]["k"], dev["any"]["n"]) == (2, 3)
+    assert dev["every"]["ci"] == pytest.approx(metrics.wilson_interval(1, 3), abs=1e-6)
+    assert dev["any"]["ci"] == pytest.approx(metrics.wilson_interval(2, 3), abs=1e-6)
+    assert [(p["k"], p["n"]) for p in dev["by_pass"]] == [(1, 3), (2, 3)]
+    assert (dev["varied"], dev["incomplete"]) == (["t02"], [])
+    md = (tmp_path / "report" / "agent.md").read_text()
+    assert "## Task success across passes" in md
+    assert "| tasks | n | passed in every run | passed in at least one | pass 1 | pass 2 |" in md
+    assert "| t02 | dev | data | fail | pass | fail | pass |" in md
+    assert "| pass | task | category | outcome |" in md  # the per-task table names each pass
+    assert "No blind grades for this run yet" in md
+
+
+def test_held_out_tasks_are_reported_apart_from_the_dev_tasks(tmp_path):
+    tasks = tasks_with(tmp_path, TASKS[0], TASKS[1], TASKS[2] | {"held_out": True})
+    run(tmp_path, tasks, FakeAgent(scripts()), "--include-held-out")
+    across = score(tmp_path)["scores"]["across_passes"]["cross"]
+    assert across["passes"] == 1  # held-out tasks are reported apart even in one pass
+    splits = across["splits"]
+    names = ["dev", "held_out", "all"]
+    assert sorted(splits) == sorted(names)
+    assert [splits[s]["tasks"] for s in names] == [2, 1, 3]
+    # t01 passes and t02 fails (dev); t03, held out, times out
+    assert [(splits[s]["every"]["k"], splits[s]["every"]["n"]) for s in names] == [
+        (1, 2),
+        (0, 1),
+        (1, 3),
+    ]
+    md = (tmp_path / "report" / "agent.md").read_text()
+    rows = [line.split(" |")[0] for line in md.splitlines() if line.startswith("| ")]
+    assert rows[rows.index("| dev") : rows.index("| dev") + 3] == ["| dev", "| held out", "| all"]
+    assert "| t03 | held out | data |" in md
+
+
+def test_a_task_without_a_result_in_some_pass_is_left_out_of_both_shares(tmp_path, tasks_file):
+    seen: Counter[str] = Counter()
+
+    def down_for_t01s_second_pass(request, outputs, criteria):
+        seen[request] += 1
+        if request == TASKS[0]["request"] and seen[request] == 2:
+            raise LLMError("judge down")
+        return failing_t02(request, outputs, criteria)
+
+    judge = FakeJudge(task=down_for_t01s_second_pass)
+    assert run(tmp_path, tasks_file, FakeAgent(scripts()), "--repeat", "2", judge=judge) == 1
+    across = score(tmp_path)["scores"]["across_passes"]["cross"]
+    t01 = across["tasks"][0]
+    assert (t01["results"], t01["every"], t01["any"]) == ([True, None], None, None)
+    dev = across["splits"]["dev"]
+    assert dev["incomplete"] == ["t01"]
+    assert (dev["every"]["k"], dev["every"]["n"], dev["any"]["n"]) == (0, 2, 2)  # t02, t03
+    assert [(p["k"], p["n"]) for p in dev["by_pass"]] == [(1, 3), (0, 2)]
+    md = (tmp_path / "report" / "agent.md").read_text()
+    assert "Left out of both shares, with no result in some pass: t01." in md
+
+
+def test_a_baseline_is_compared_task_by_task_and_pass_by_pass(tmp_path, tasks_file):
+    # before: t01 passes and t02 fails; t03 isn't in the baseline. After, two passes: t01
+    # passes both, t02 fails then passes, t03 times out both.
+    run(tmp_path, tasks_file, FakeAgent(scripts()), "--ids", "t01,t02", run_id="base")
+    agent_eval.main(["score", "--run-id", "base", "--runs", str(tmp_path / "runs")])
+    base = tmp_path / "runs" / "base" / "report" / "agent-records.jsonl"
+    judge = judge_by_pass({TASKS[1]["request"]})
+    run(tmp_path, tasks_file, FakeAgent(scripts()), "--repeat", "2", judge=judge)
+    scores = score(tmp_path, "run1", "--baseline", str(base))["scores"]
+    baseline = scores["baseline"]
+    assert (baseline["run_id"], baseline["scoring"]) == ("base", [3])
+    cross = baseline["labels"]["cross"]
+    assert cross["before"] == {"t01": True, "t02": False}
+    assert (cross["n"], cross["not_in_baseline"]) == (2, ["t03"])
+    assert (cross["success_before"]["k"], cross["success_before"]["n"]) == (1, 2)
+    assert [(p["k"], p["n"]) for p in cross["by_pass"]] == [(1, 2), (2, 2)]
+    assert (cross["every"]["k"], cross["any"]["k"]) == (1, 2)
+    # pass 2 against before: t02 passed only after, one discordant task: p = 2 * 1 / 2 = 1
+    assert cross["paired"] == [
+        {"pass": 1, "only_before": [], "only_after": [], "p_value": 1.0},
+        {"pass": 2, "only_before": [], "only_after": ["t02"], "p_value": 1.0},
+    ]
+    md = (tmp_path / "report" / "agent.md").read_text()
+    assert "## Before and after" in md
+    # task, set, category, before, pass 1, pass 2, every run, at least one
+    assert "| t02 | dev | data | fail | fail | pass | fail | pass |" in md
+    assert "| t03 | dev | data | n/a | fail | fail | fail | fail |" in md
+    assert "| after, pass 2 | 1.000 [" in md
+    assert "Not in the baseline: t03." in md
+    assert "Scoring rules: before, version 3; after, version 3." in md
+    assert "The rules differ" not in md
+
+
+def test_a_baseline_under_other_rules_or_without_the_label_says_so(tmp_path, tasks_file):
+    run(tmp_path, tasks_file, FakeAgent(scripts()), run_id="base")
+    records = agent_eval.build_records(tmp_path / "runs" / "base")
+    base = tmp_path / "v1.jsonl"
+    base.write_text("".join(json.dumps(r) + "\n" for r in as_version_1(records)), "utf-8")
+    score(tmp_path, "base", "--baseline", str(base))
+    md = (tmp_path / "report" / "agent.md").read_text()
+    assert "before, version 1; after, version 3. The rules differ" in md
+    same = FakeAgent(scripts(), config=CONFIG | {"reviewer_provider": "same"})
+    run(tmp_path, tasks_file, same, label="same", run_id="other")
+    score(tmp_path, "other", "--baseline", str(base))
+    md = (tmp_path / "report" / "agent.md").read_text()
+    assert "Run `base` has no label same to compare with." in md
+
+
+def test_a_published_single_pass_run_scores_as_before(tmp_path, tasks_file):
+    run(tmp_path, tasks_file, FakeAgent(scripts()))
+    records = agent_eval.build_records(tmp_path / "runs" / "run1")
+    assert "repeat" not in records[0]["labels"]["cross"]
+    published = [
+        records[0],
+        *({k: v for k, v in r.items() if k not in ("scoring", "pass")} for r in records[1:]),
+    ]
+    scores = agent_eval.score_records(published)
+    assert not {"across_passes", "baseline", "agreement"} & scores.keys()
+    assert all("pass" not in p for p in scores["tasks"]["cross"])
+    # a single pass collected now, under version 3, adds only the agreement (none graded)
+    scores = agent_eval.score_records(records)
+    assert scores.keys() - {"across_passes", "baseline"} == scores.keys()
+    assert scores["agreement"]["n"] == 0
+
+
+def test_the_judges_agreement_with_a_persons_blind_grades(tmp_path, tasks_file):
+    run(tmp_path, tasks_file, FakeAgent(scripts()))
+    t01, t02 = (raw(tmp_path)[i]["agent_task_id"] for i in ("t01", "t02"))
+
+    def grade(agent_task_id, criterion, passed, note=""):
+        return {
+            "agent_task_id": agent_task_id,
+            "criterion": criterion,
+            "passed": passed,
+            "note": note,
+        }
+
+    grades = [
+        grade(t01, "c1", True),
+        grade(t01, "c1", False, "names it | wrongly"),  # the latest grade counts
+        grade(t01, "c2", True),
+        grade(t02, "c1", False),
+        grade("task-elsewhere", "c1", True),  # another run's: not joined
+    ]
+    path = tmp_path / "task_grades.jsonl"
+    path.write_text("".join(json.dumps(g) + "\n" for g in grades), "utf-8")
+    agreement = score(tmp_path)["scores"]["agreement"]
+    # judge: t01 c1 pass, t01 c2 pass, t02 c1 fail; person: fail, pass, fail
+    assert agreement["n"] == 3
+    assert (agreement["agreement"]["k"], agreement["agreement"]["n"]) == (2, 3)
+    # p_o = 2/3; the judge passes 2/3, the person 1/3: p_e = 2/9 + 2/9 = 4/9;
+    # kappa = (2/3 - 4/9) / (1 - 4/9) = 0.4
+    assert agreement["kappa"] == pytest.approx(0.4, abs=1e-6)
+    assert agreement["confusion"] == {
+        "judge_pass": {"person_pass": 1, "person_fail": 1},
+        "judge_fail": {"person_pass": 0, "person_fail": 1},
+    }
+    assert [
+        (d["id"], d["criterion"], d["judge_pass"], d["person_pass"])
+        for d in agreement["disagreements"]
+    ] == [("t01", "c1", True, False)]
+    md = (tmp_path / "report" / "agent.md").read_text()
+    assert "## Task judge agreement with a person" in md
+    assert "Cohen's κ 0.400" in md
+    assert "| judge: pass | 1 | 1 |" in md and "| judge: fail | 0 | 1 |" in md
+    assert "names it \\| wrongly" in md
+
+
+def test_a_grade_of_a_criterion_the_rules_decided_is_left_out(tmp_path):
+    tasks = tasks_with(tmp_path, MIXED_T01, TASKS[1], TASKS[2])
+    run(tmp_path, tasks, FakeAgent(misnamed()))  # t01's c1 and c2: notes.md never written
+    t01 = raw(tmp_path)["t01"]["agent_task_id"]
+    grades = [
+        {"agent_task_id": t01, "criterion": c, "passed": True, "note": ""} for c in ("c1", "c3")
+    ]
+    records = agent_eval.build_records(tmp_path / "runs" / "run1")
+    agreement = agent_eval.score_records(records, grades=grades)["agreement"]
+    assert agreement["n"] == 1  # c3, the judge's
+
+
+def test_blind_grades_from_the_grading_tool_join_their_verdicts(tmp_path, tasks_file):
+    from dataset.grade import KEYS, grade_tasks, judged_criteria, sample_criteria
+
+    run(tmp_path, tasks_file, FakeAgent(scripts()), "--repeat", "2")
+    items = judged_criteria(tmp_path / "runs" / "run1", "cross")
+    # t01's c1 and c2 and t02's c1 in each pass; t03 timed out, so has no verdict
+    assert len(items) == 6
+    path = tmp_path / "task_grades.jsonl"
+    picked = sample_criteria(items, 30, seed=0)
+    grade_tasks(picked, path, ask=lambda prompt: "p" if prompt == KEYS else "", out=lambda _: None)
+    agreement = score(tmp_path)["scores"]["agreement"]
+    # the person passes all six, the judge t01's four: p_o = 4/6 = p_e, so kappa is 0
+    assert (agreement["n"], agreement["agreement"]["k"]) == (6, 4)
+    assert agreement["kappa"] == pytest.approx(0.0, abs=1e-6)
+    assert agreement["confusion"]["judge_fail"] == {"person_pass": 2, "person_fail": 0}
+    assert [(d["pass"], d["id"]) for d in agreement["disagreements"]] == [(1, "t02"), (2, "t02")]
+
+
+def test_diagnostics_name_each_pass(tmp_path, tasks_file):
+    gone = scripts()
+    request = TASKS[0]["request"]
+    gone[request].calls = [c for c in gone[request].calls if c["tool_name"] != "file_write"]
+    run(tmp_path, tasks_file, FakeAgent(gone), "--repeat", "2")
+    agent_eval.main(["diagnose", "--run-id", "run1", "--runs", str(tmp_path / "runs")])
+    run_dir = tmp_path / "runs" / "run1"
+    diagnostics = json.loads((run_dir / "diagnostics.json").read_text())
+    assert [(p["pass"], p["id"]) for p in diagnostics["tasks"]["cross"]][:4] == [
+        (1, "t01"),
+        (1, "t02"),
+        (1, "t03"),
+        (2, "t01"),
+    ]
+    assert diagnostics["labels"]["cross"]["completed_without_file"] == [
+        "cross t01",
+        "cross t01 pass 2",
+    ]
+    assert "| label | pass | task | outcome |" in (run_dir / "diagnostics.md").read_text()
