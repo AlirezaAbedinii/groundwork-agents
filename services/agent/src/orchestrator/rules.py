@@ -15,7 +15,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-CURRENT_RULES_VERSION = 7
+CURRENT_RULES_VERSION = 6
+# Versions that were in use and then taken out (ADR 0018, addendum of 2026-12-03). Their
+# numbers are never given to other rules, so a task recorded under one is refused, never
+# re-run under different switches. The next new version is 8.
+WITHDRAWN_RULES_VERSIONS = frozenset({7})
 
 
 class UnknownRulesVersion(ValueError):
@@ -42,39 +46,27 @@ class Rules:
     # The lint refuses a plan of more than one subtask when one specialist owns every
     # tool its subtasks list.
     one_specialist_one_subtask: bool
-    # The tool-result check (require_tool_results) also counts a result from any other tool
-    # the subtask's specialist owns, except file_write.
-    gate_counts_owned_tools: bool
 
 
 _SWITCHES = {
     # before ADR 0017
     1: Rules(lint_plans=False, deliver_single_output=False, check_deliverables=False, require_tool_results=False,
-             only_requested_files=False, one_specialist_one_subtask=False,
-             gate_counts_owned_tools=False),
+             only_requested_files=False, one_specialist_one_subtask=False),
     # ADR 0017
     2: Rules(lint_plans=True, deliver_single_output=True, check_deliverables=False, require_tool_results=False,
-             only_requested_files=False, one_specialist_one_subtask=False,
-             gate_counts_owned_tools=False),
+             only_requested_files=False, one_specialist_one_subtask=False),
     # ADR 0019
     3: Rules(lint_plans=True, deliver_single_output=True, check_deliverables=True, require_tool_results=False,
-             only_requested_files=False, one_specialist_one_subtask=False,
-             gate_counts_owned_tools=False),
+             only_requested_files=False, one_specialist_one_subtask=False),
     # ADR 0020
     4: Rules(lint_plans=True, deliver_single_output=True, check_deliverables=True, require_tool_results=True,
-             only_requested_files=False, one_specialist_one_subtask=False,
-             gate_counts_owned_tools=False),
+             only_requested_files=False, one_specialist_one_subtask=False),
     # ADR 0019, addendum of 2026-11-26
     5: Rules(lint_plans=True, deliver_single_output=True, check_deliverables=True, require_tool_results=True,
-             only_requested_files=True, one_specialist_one_subtask=False,
-             gate_counts_owned_tools=False),
+             only_requested_files=True, one_specialist_one_subtask=False),
     # ADR 0017, addendum of 2026-11-28
     6: Rules(lint_plans=True, deliver_single_output=True, check_deliverables=True, require_tool_results=True,
-             only_requested_files=True, one_specialist_one_subtask=True,
-             gate_counts_owned_tools=False),
-    # ADR 0020, addendum of 2026-12-02
-    7: Rules(lint_plans=True, deliver_single_output=True, check_deliverables=True, require_tool_results=True,
-             only_requested_files=True, one_specialist_one_subtask=True, gate_counts_owned_tools=True),
+             only_requested_files=True, one_specialist_one_subtask=True),
 }
 
 

@@ -215,9 +215,7 @@ approval row → `interrupt()`.
    The retrieval service's tools (`rag_*`) arrive over MCP and go through the
    same registry.
 6. **Review** — a subtask whose listed tools returned nothing goes back with
-   their errors before any review (`REVIEW_EVIDENCE=false` turns this off); from
-   rules version 7 a result from any other tool its specialist owns counts too,
-   except `file_write`, since a write is not evidence; every
+   their errors before any review (`REVIEW_EVIDENCE=false` turns this off); every
    other deliverable is scored by the cross-provider reviewer; rejections loop
    back with feedback.
 7. **Synthesis & delivery** — the supervisor composes the final output from a

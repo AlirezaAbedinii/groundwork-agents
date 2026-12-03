@@ -95,49 +95,8 @@ the request had limited the sources to the documentation.
 - **Record a score of 1 for a silent attempt.** The escalation would need no change, but
   the record and the trace would show a review that never happened.
 
-## Addendum (2026-12-02): a result from any tool the specialist owns counts
+## Addendum (2026-12-03)
 
-### Context
-
-The check before review counted only the tools the subtask lists. The plan lists tools
-for each subtask, but the specialist is offered every tool it owns, and its role can
-send it to another one first: research is told to call `rag_ask` before `rag_search`. An
-attempt whose only call was a successful `rag_ask`, in a subtask that listed
-`rag_search`, went back as `rework` without review, as if no tool had answered. The
-retry was told to call the listed tool, usually made the same choice again, and spent
-the subtask's attempts on a result it already had.
-
-### Decision
-
-- **Any tool the specialist owns can answer for the subtask.** Under rules version 7
-  (ADR 0018), the check passes when a listed tool, or any other tool the subtask's
-  specialist owns, returned a result or was denied by a human. The owners come from the
-  registry, as for the plan lint.
-- **A write does not count.** `file_write` answers for a subtask only when the subtask
-  lists it. A successful write shows that a file was saved, not that anything was
-  looked up or computed. `code_exec` counts, although it can write in the workspace:
-  running code is the computation.
-- **The feedback follows the check.** When the check fires, the feedback still names
-  the listed tools, and also quotes the errors of the other counted tools, so a retry
-  sees why its call to them failed.
-- **Unchanged.** A subtask that lists no tools is never silent. Verify's corrective
-  attempt is reviewed as before. Under version 6 and earlier the check is the one above.
-
-### Consequences
-
-- An attempt that answered with another of its specialist's tools is reviewed, with that
-  tool's receipt in view. Rule 1 holds the reviewer to the receipts, so an unlisted
-  tool's result supports a claim as a listed one would.
-- Which tool a specialist used is now the reviewer's matter, not the check's. A subtask
-  whose listed tool was the only right source, answered from another, passes the check
-  and is judged on its output.
-- The check is still per attempt and deterministic. The tests fix it for each version.
-
-### Alternatives
-
-- **List every owned tool in each subtask.** The plan would no longer say which tool the
-  work needs, and the planner's prompt and lint would have to change.
-- **Count every owned tool, including `file_write`.** An attempt that wrote a file from
-  the model's own knowledge would pass the check, which exists to stop exactly that.
-- **Tell the specialist to keep to the listed tools.** That contradicts research's role,
-  which asks it to call `rag_ask` first, and leaves the check to undo the role's choice.
+An addendum of 2026-12-02 let a result from any tool the specialist owns count in this
+check, under rules version 7. It was withdrawn on 2026-12-03 (ADR 0018, addendum of
+2026-12-03). The check counts only the tools the subtask lists, as decided above.

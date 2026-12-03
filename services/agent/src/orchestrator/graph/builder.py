@@ -70,7 +70,7 @@ from orchestrator.llm.router import route
 from orchestrator.memory.extraction import extract_memories, store_extracted
 from orchestrator.memory.retrieval import retrieve_for_planning
 from orchestrator.observability.tracing import TaskBudgetExceeded, child_span, node_span, set_attr
-from orchestrator.planning.capabilities import FILE_WRITE, check
+from orchestrator.planning.capabilities import check
 from orchestrator.planning.decomposer import PlanValidationError
 from orchestrator.planning.schemas import ExecutionPlan
 from orchestrator.rules import rules_for
@@ -419,19 +419,13 @@ def build_graph(
             # absent from a wave dispatched before it was added, which ran under rules without the check.
             # Verify's corrective attempt is reviewed as before, so a file still missing after it
             # fails the task (ADR 0019) instead of escalating for more attempts.
-            rules = rules_for(payload.get("rules_version"))
             check_tools = (
                 settings.review_evidence
-                and rules.require_tool_results
+                and rules_for(payload.get("rules_version")).require_tool_results
                 and not payload.get("sent_back_by_verify")
             )
             tools = spec.get("tools") or []
-            # from version 7, a result from another tool the specialist owns counts too; a write does not
-            also = (
-                {t.name for t in registry.tools_for(spec["specialist"])} - {FILE_WRITE}
-                if rules.gate_counts_owned_tools else set()
-            )
-            silent = check_tools and required_tools_silent(tools, result.receipts, also)
+            silent = check_tools and required_tools_silent(tools, result.receipts)
             if not silent:
                 evidence = None
                 if settings.review_evidence:
@@ -473,8 +467,8 @@ def build_graph(
 
         set_attr(span, "tool_calls", result.tool_calls)
         if silent:
-            # nothing to review: none of the tools it lists (or, from version 7, owns) returned a result
-            feedback = no_result_feedback(tools, result.receipts, also)
+            # nothing to review: none of the tools it lists returned a result
+            feedback = no_result_feedback(tools, result.receipts)
             span.set_attribute("orchestrator.status", "warning")
             set_attr(span, "no_tool_result", tools)
             repo.record_subtask(

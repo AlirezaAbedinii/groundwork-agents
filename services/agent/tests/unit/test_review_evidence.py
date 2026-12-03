@@ -15,7 +15,6 @@ The tools are in-process stubs with the deployment's names, so the plan lint pas
 and the errors are the same on every run.
 """
 
-import json
 from pathlib import Path
 
 import pytest
@@ -263,27 +262,6 @@ def test_a_subtask_is_silent_when_none_of_its_tools_returned_a_result():
     assert required_tools_silent([], []) is False
 
 
-def test_a_result_from_a_counted_tool_the_subtask_does_not_list_answers_for_it():
-    # rules version 7 passes the specialist's other tools (all it owns but file_write) as ``also``
-    answered = receipt("rag_ask", "success", "{}")
-    assert required_tools_silent(["rag_search"], [answered], also={"rag_ask"}) is False
-    assert required_tools_silent(["rag_search"], [answered]) is True  # before version 7
-    assert required_tools_silent(["rag_search"], [receipt("rag_ask", "error", "timeout")], also={"rag_ask"}) is True
-    assert required_tools_silent(["rag_search"], [receipt("rag_ask", "denied", "no")], also={"rag_ask"}) is False
-    # still never silent when it lists no tools
-    assert required_tools_silent([], [], also={"rag_ask"}) is False
-
-
-def test_the_feedback_also_quotes_the_errors_of_the_counted_tools():
-    receipts = [receipt("rag_ask", "error", "timeout"), receipt("web_search", "error", "not counted")]
-    assert no_result_feedback(["rag_search"], receipts, also={"rag_ask"}) == (
-        f"{NO_RESULT} (rag_search). Errors (1):\n- rag_ask: timeout\n"
-        "Correct the calls and try again; if the data cannot be retrieved, say so plainly and do not estimate it."
-    )
-    # before version 7 an unlisted tool's error is not quoted, and the feedback says the listed one was not called
-    assert no_result_feedback(["rag_search"], receipts).startswith(f"{NO_RESULT}: you did not call rag_search.")
-
-
 def test_the_feedback_quotes_the_last_errors_of_the_listed_tools():
     receipts = [receipt("db_query", "error", f"error {n}") for n in range(1, 6)]
     receipts.append(receipt("code_exec", "error", "not listed"))
@@ -294,88 +272,3 @@ def test_the_feedback_quotes_the_last_errors_of_the_listed_tools():
         f"{NO_RESULT}: you called none of them (db_query, code_exec). Call them; if their results do not "
         "give what the subtask needs, say so plainly and do not estimate it."
     )
-
-
-# --- version 7: a result from another tool the specialist owns ------------------------
-
-DOCS_REQUEST = "From the team's documentation: how is the client closed when the app shuts down?"
-DOCS_ANSWER = "Close it in the lifespan handler, after the yield."
-
-
-class Answer(BaseModel):
-    answer: str
-
-
-class Write(BaseModel):
-    path: str
-    content: str
-
-
-class Written(BaseModel):
-    path: str
-
-
-def research_registry(store: InMemoryInvocationStore) -> ToolRegistry:
-    """Research owns rag_search, rag_ask and file_write; the plan below lists only rag_search."""
-    research = frozenset({"research"})
-    tools = ToolRegistry(store)
-    tools.register(ToolSpec(name="rag_search", description="Search the team documentation", input_schema=Query,
-                            output_schema=Hits, owners=research, rate_limit=10,
-                            handler=lambda args, ctx: Hits(hits=[DOCS_ANSWER])))
-    tools.register(ToolSpec(name="rag_ask", description="Answer from the team documentation", input_schema=Query,
-                            output_schema=Answer, owners=research, rate_limit=10,
-                            handler=lambda args, ctx: Answer(answer=DOCS_ANSWER)))
-    tools.register(ToolSpec(name="file_write", description="Write a file", input_schema=Write,
-                            output_schema=Written, owners=research, rate_limit=10, changes_state=True,
-                            handler=lambda args, ctx: Written(path=args.path)))
-    return tools
-
-
-def fixture(directory: Path, name: str, agent: str, text: str = "", match: list[str] | None = None,
-            tool_calls: list[dict] | None = None) -> None:
-    response: dict = {"text": text}
-    if tool_calls:
-        response["tool_calls"] = tool_calls
-    payload: dict = {"agent": agent, "response": response}
-    if match:
-        payload["match"] = match
-    (directory / f"{name}.json").write_text(json.dumps(payload), encoding="utf-8")
-
-
-@pytest.mark.parametrize(("rules_version", "called", "reviewed"), [
-    pytest.param(CURRENT_RULES_VERSION, "rag_ask", True, id="current: an owned tool's result is reviewed"),
-    pytest.param(6, "rag_ask", False, id="version 6: sent back unreviewed"),
-    pytest.param(CURRENT_RULES_VERSION, "file_write", False, id="current: a write alone is not evidence"),
-])
-async def test_a_result_from_an_owned_tool_the_subtask_does_not_list(tmp_path, rules_version, called, reviewed):
-    plan = {"task_summary": "t", "confidence": 0.9, "subtasks": [{
-        "id": "s1", "description": "Find how the client is closed at shutdown", "specialist": "research",
-        "tools": ["rag_search"], "required_inputs": [], "expected_output_format": "plain text",
-        "estimated_complexity": "low", "depends_on": [],
-    }]}
-    arguments = {"query": "client shutdown"} if called == "rag_ask" else {"path": "notes.md", "content": DOCS_ANSWER}
-    fixture(tmp_path, "plan", "supervisor", json.dumps(plan), match=["Create an execution plan"])
-    fixture(tmp_path, "research", "research", tool_calls=[{"name": called, "arguments": arguments}])
-    fixture(tmp_path, "research_reply", "research", DOCS_ANSWER, match=[f"-> {called} returned"])
-    fixture(tmp_path, "reviewer", "reviewer", json.dumps({"score": 5, "feedback": "supported by the receipt"}))
-    repo, store = InMemoryTaskRepo(), InMemoryInvocationStore()
-    llm = Recording(MockLLMClient(tmp_path))
-    graph = build_graph(llm=llm, registry=research_registry(store), repo=repo, checkpointer=MemorySaver(),
-                        approvals=InMemoryApprovalQueue())
-    task_id = repo.create_task(DOCS_REQUEST, rules_version=rules_version)
-    state = await graph.ainvoke(
-        {"task_id": task_id, "request": DOCS_REQUEST, "subtask_results": {}, "dispatch_log": [],
-         "rules_version": rules_version},
-        {"configurable": {"thread_id": task_id}},
-    )
-
-    s1 = state["subtask_results"]["s1"]
-    if reviewed:
-        (review,) = llm.prompts("reviewer")
-        assert f"{RECEIPTS_HEADING}\n- rag_ask success: " in review
-        assert s1["status"] == "completed"
-        assert state["final_output"] == DOCS_ANSWER
-    else:
-        assert llm.prompts("reviewer") == []
-        assert (s1["status"], s1["no_tool_result"]) == ("rework", ["rag_search"])
-        assert repo.tasks[task_id]["final_output"] is None

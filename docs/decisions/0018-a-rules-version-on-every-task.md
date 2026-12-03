@@ -126,10 +126,16 @@ planner's plan, to a plan modified at the plan gate, and in the approvals API. A
 task gets version 6. A task from version 5 replays and resumes without the check. The
 planner's rule 2, which asks for the same plan, is prompt text and is unchanged.
 
-## Addendum (2026-12-02): version 7
+## Addendum (2026-12-03): version 7 withdrawn
 
-Version 7 adds one switch, `gate_counts_owned_tools`, and keeps version 6's on. With it,
-the check before review also counts a result from any other tool the subtask's
-specialist owns, except `file_write` (ADR 0020, addendum of 2026-12-02). The check
-decides whether a review call happens, so the change needs a version. A new task gets
-version 7. A task from version 6 replays and resumes with the check as it was.
+Version 7, added on 2026-12-02, had one more switch, `gate_counts_owned_tools`: the check
+before review also counted a result from any other tool the subtask's specialist owns,
+except `file_write`. It was withdrawn on 2026-12-03 with its switch and the code behind
+it. Measured on the development tasks, it did not fix the case it was added for.
+
+- A new task gets version 6 again.
+- A task recorded under version 7 is refused before it runs, resumes or replays, as for
+  any version this build does not know.
+- The number is not reused. `WITHDRAWN_RULES_VERSIONS` in `rules.py` lists it, a test
+  fails if it is given switches again, and the next new version is 8. A recording from
+  version 7 is never re-run under other rules.
