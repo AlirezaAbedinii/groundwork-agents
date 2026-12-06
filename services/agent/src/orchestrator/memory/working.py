@@ -1,11 +1,16 @@
-"""Task-scoped working memory shared by all agents during one execution.
+"""Task-scoped working memory: a record of one execution, written as it runs.
+
+The graph writes the current plan, each subtask's output and tool calls, and the
+errors here as they happen. It is a record, not shared reasoning state: a
+specialist gets the request, its subtask and its dependencies' outputs from the
+graph state. The approval chat reads it back to answer questions about a paused
+run.
 
 Backed by Redis (one hash per task plus an error list) or, where there is no
 Redis, by a Postgres table with the same behaviour; WORKING_MEMORY_BACKEND picks
-one and `get_working_memory()` returns it. Every agent reads and writes through
-this module. Memory is scoped to a single task: it is cleared when the task
-completes, and a TTL guards against leaks from crashed runs.
-`InMemoryWorkingMemory` is a drop-in used by unit tests.
+one and `get_working_memory()` returns it. Memory is scoped to a single task: it
+is cleared when the task completes, and a TTL guards against leaks from crashed
+runs. `InMemoryWorkingMemory` is a drop-in used by unit tests.
 """
 
 from __future__ import annotations
