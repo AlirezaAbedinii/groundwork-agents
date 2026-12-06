@@ -152,7 +152,7 @@ flowchart LR
 
     Runner --> Graph
     Research & Analysis & Writing & Code -.->|permitted tools only| Tools[(Tool registry)]
-    Graph <-.->|working memory| Redis[(Redis)]
+    Graph -.->|working memory| Redis[(Redis)]
     Plan <-.->|retrieve memories| Postgres[(PostgreSQL + pgvector)]
     Synthesize -.->|extract memories| Postgres
     Runner --> Postgres
@@ -164,7 +164,7 @@ flowchart LR
 
 1. **Intake** — a request comes in via `POST /tasks`; a task row is created and the graph runs (inline in-process for development, Celery-backed in the composed stack).
 2. **Plan** — the supervisor first retrieves similar past episodes, domain facts, and user preferences from long-term memory and plans with them in context. It sees a table of each specialist's tools, read from the tool registry, and plans the fewest subtasks that do the work: one when a single specialist owns every tool needed. Each subtask names its tools and its dependencies, and the plan reports a confidence score. Plans come back as native structured output, are validated (unique ids, resolvable dependencies, no cycles) and linted (each tool exists and belongs to its subtask's specialist, every file the request asks to save is listed as a deliverable with the subtask that writes it, four subtasks at most by default), and are retried once with the errors if either check fails ([ADR 0017](../../docs/decisions/0017-plans-from-the-tools-checked-before-they-run.md)).
-3. **Schedule & execute** — independent subtasks run in parallel; each specialist runs a bounded loop of native tool calls, calling only the tools it owns: the model can ask for several tools in one turn, they run in parallel, and a failing tool comes back to the model as an error it can act on. Outputs, intermediate results, and errors land in shared working memory as they happen.
+3. **Schedule & execute** — independent subtasks run in parallel; each specialist runs a bounded loop of native tool calls, calling only the tools it owns: the model can ask for several tools in one turn, they run in parallel, and a failing tool comes back to the model as an error it can act on. Each specialist gets the request, its subtask and the outputs of the subtasks it depends on from the graph state; outputs, intermediate results, and errors are also recorded in the task's working memory as they happen.
 4. **Review** — every deliverable is scored 1–5 by a reviewer running on a *different model provider* than the specialist that produced it, so a shared provider blind spot can't rubber-stamp its own output. Rejections go back to the specialist with feedback (up to 2 rework cycles).
 5. **Escalate or synthesize** — low plan confidence, two failures on the same subtask, exhausted rework, a sensitive tool call, or a user-requested review pauses the run: the graph checkpoints, the full decision context lands in the approval queue, and the reviewer is notified. Execution resumes from the exact pause point with the human's decision. Otherwise the supervisor synthesizes the final deliverable from the completed subtasks; a one-subtask plan's reviewed output is the deliverable as it stands. Each file the plan lists as a deliverable must then have been written at exactly its path: a missing one sends its producer back once, with the path, and if it is still missing the task fails naming the file. Synthesis works from a manifest of what each subtask's tools did and what it reported, and adds nothing of its own ([ADR 0019](../../docs/decisions/0019-required-files-checked-before-delivery.md)).
 6. **Remember** — the finished task is distilled (what was asked, what approach worked, tools used, facts discovered, preferences observed) into long-term memory, and the task's working memory is cleared. This is how the system gets better at repeated kinds of work.
@@ -199,7 +199,7 @@ The `rag_*` tools live on the retrieval service's [MCP server](../../mcp/README.
 
 ## Memory
 
-**Working memory (Redis)** is scoped to a single task: the current plan, each completed subtask's output, intermediate results, and an error log, shared by every agent working the task. It's cleared on completion and TTL-guarded against crashed runs.
+**Working memory (Redis)** is scoped to a single task: the current plan, each completed subtask's output, intermediate results, and an error log, written as the run goes. It is a record, not shared reasoning state: agents get their inputs from the graph state, and the approval chat reads working memory back to answer questions about a paused run. It's cleared on completion and TTL-guarded against crashed runs.
 
 **Long-term memory (Postgres with pgvector)** persists across tasks in three kinds — *episodes* (what was asked and which approach worked), *facts* (domain knowledge discovered), and *preferences* (what this user likes). A lookup filters one user's memories of a kind, then ranks them by exact cosine distance. After every completed task an extraction pass writes new memories; before every plan, the top matches are retrieved and injected into the supervisor's prompt, with each retrieved id recorded to an audit log.
 

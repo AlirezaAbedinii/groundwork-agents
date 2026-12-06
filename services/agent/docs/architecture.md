@@ -209,9 +209,11 @@ approval row → `interrupt()`.
    plan span without rejecting.
 4. **Plan gate** — low confidence or user-requested review pauses here,
    before any agent work.
-5. **Execution** — DAG waves fan out; specialists read working memory, call
-   owned tools natively, several per turn and in parallel, through the registry
-   (permission + rate-limit checks, full I/O logging), and write results back.
+5. **Execution** — DAG waves fan out; each specialist gets the request, its
+   subtask and the outputs of the subtasks it depends on from the graph state,
+   calls owned tools natively, several per turn and in parallel, through the
+   registry (permission + rate-limit checks, full I/O logging), and returns its
+   result to the graph state, which also records it in working memory.
    The retrieval service's tools (`rag_*`) arrive over MCP and go through the
    same registry.
 6. **Review** — a subtask whose listed tools returned nothing goes back with
@@ -240,8 +242,8 @@ approval row → `interrupt()`.
 
 | Store | Holds | Why this store |
 |---|---|---|
-| **Redis** | Task-scoped working memory (plan, subtask outputs, intermediates, error log, TTL-guarded); Celery broker/results; tool rate-limit counters | Shared scratch space needs speed and TTLs, not durability |
-| **PostgreSQL** | Tasks, plans, subtasks, tool invocations, approvals, spans, LLM calls (full prompts, responses and tool calls), LangGraph checkpoints, memory audit log, seeded `demo` schema for `db_query` | Everything that must survive a restart or be queried relationally |
+| **Redis** | Task-scoped working memory: a record of the plan, subtask outputs, intermediates and error log, written as the run goes and read back only by the approval chat, TTL-guarded; Celery broker/results | A per-task record cleared at the end needs TTLs, not durability (on Azure it is a Postgres table, [ADR 0009](../../../docs/decisions/0009-inline-runs-in-the-cloud.md)) |
+| **PostgreSQL** | Tasks, plans, subtasks, tool invocations (also what per-task tool rate limits count), approvals, spans, LLM calls (full prompts, responses and tool calls), LangGraph checkpoints, memory audit log, seeded `demo` schema for `db_query` | Everything that must survive a restart or be queried relationally |
 | **pgvector** (in PostgreSQL) | Long-term semantic memory: one `memories` table, three kinds, with importance/recency/access attributes | Similarity retrieval is the access pattern; filtering by user before ranking keeps it exact, and the attributes drive consolidation and expiration |
 
 ## Human-in-the-loop mechanics
