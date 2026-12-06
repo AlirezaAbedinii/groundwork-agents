@@ -59,3 +59,35 @@ or in CI.
   must keep working locally with no Azure account.
 - **Sampling.** At a few hundred spans per task, there is nothing to save, and a sampled
   trace can't account for a task's cost.
+
+## Addendum (2026-12-06): standard names for model and tool calls
+
+The agent's model-call and tool-call spans now also carry the names from OpenTelemetry's
+semantic conventions for generative AI, so any tool that knows the conventions can read
+them without knowing this project. They sit beside the existing names, which stay as
+they were: the trace explorer, the cost views and the cost check in Application Insights
+read `model`, `prompt_tokens`, `completion_tokens`, `cost_usd`, `tool` and `specialist`.
+
+- A model call (`llm:<agent>`): `gen_ai.operation.name` is `chat`, set when the span
+  starts; `gen_ai.provider.name` (`openai` or `anthropic`) and `gen_ai.request.model`
+  come from the client's `<provider>:<model>` id; `gen_ai.usage.input_tokens` and
+  `gen_ai.usage.output_tokens` repeat the token counts. A recorded fixture's model has no
+  provider, so under `MOCK_LLM` the provider is left out.
+- A tool call (`tool:<name>`): `gen_ai.operation.name` is `execute_tool`, with
+  `gen_ai.tool.name` and `gen_ai.agent.name` (the specialist).
+- A failed model or tool call sets `error.type` to the exception's class name, beside
+  `orchestrator.status`.
+
+The names were read from the conventions' own repository
+(`open-telemetry/semantic-conventions-genai`) on 2026-12-06, where their status is
+**Development**: they may still change. They are plain strings in `tracing.py`, since the
+conventions package offers them only from a private, incubating module, and a test
+checks that both the old and the new names are on each span.
+
+Left as they were, against the conventions' advice: span names (`llm:<agent>`, not
+`chat <model>`), since the explorer and the stored rows use them; span kind (internal,
+not client), since it decides how Application Insights files a span; the provider and
+model are set when the call returns, since the client wrapper learns them only from the
+response; and `gen_ai.tool.call.id` is not set, since the tool context carries no call
+id. The retrieval API is unchanged: its only spans are FastAPI's request spans, and none
+of them is a model call.

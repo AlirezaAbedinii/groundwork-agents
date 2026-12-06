@@ -10,7 +10,7 @@ import time
 
 from pydantic import ValidationError
 
-from orchestrator.observability.tracing import child_span, set_attr
+from orchestrator.observability.tracing import GEN_AI_AGENT_NAME, GEN_AI_TOOL_NAME, child_span, set_attr
 from orchestrator.tools.base import (
     InvocationRecord,
     InvocationStore,
@@ -92,9 +92,11 @@ class ToolRegistry:
     def invoke(self, tool_name: str, arguments: dict, ctx: ToolContext) -> dict:
         """Run a tool for a specialist; returns the output model as a dict."""
         with child_span(
-            f"tool:{tool_name}", kind="tool", error_status=self._span_status,
+            f"tool:{tool_name}", kind="tool", error_status=self._span_status, gen_ai_operation="execute_tool",
             tool=tool_name, specialist=ctx.specialist, sid=ctx.subtask_id,
         ) as span:
+            span.set_attribute(GEN_AI_TOOL_NAME, tool_name)
+            span.set_attribute(GEN_AI_AGENT_NAME, ctx.specialist)
             output = self._invoke_inner(tool_name, arguments, ctx, span)
             return output
 

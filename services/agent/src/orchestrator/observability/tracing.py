@@ -51,6 +51,19 @@ _TRACER_NAME = "orchestrator"
 _current_task_id: ContextVar[str | None] = ContextVar("orchestrator_task_id", default=None)
 _task_roots: dict[str, object] = {}  # task_id -> otel Context holding the run's root span
 
+# OpenTelemetry's generative-AI semantic conventions (status: Development), set on
+# LLM and tool spans beside the orchestrator's own names, which the trace explorer
+# and the cost views read. Plain strings: the conventions package ships these names
+# only from a private, incubating module.
+GEN_AI_OPERATION_NAME = "gen_ai.operation.name"
+GEN_AI_PROVIDER_NAME = "gen_ai.provider.name"
+GEN_AI_REQUEST_MODEL = "gen_ai.request.model"
+GEN_AI_USAGE_INPUT_TOKENS = "gen_ai.usage.input_tokens"
+GEN_AI_USAGE_OUTPUT_TOKENS = "gen_ai.usage.output_tokens"
+GEN_AI_TOOL_NAME = "gen_ai.tool.name"
+GEN_AI_AGENT_NAME = "gen_ai.agent.name"
+ERROR_TYPE = "error.type"
+
 
 # --- exporter ---------------------------------------------------------------
 
@@ -230,14 +243,22 @@ def child_span(
     name: str,
     kind: str,
     error_status: Callable[[BaseException], str] | None = None,
+    gen_ai_operation: str | None = None,
     **attrs,
 ):
-    """Span nested under whatever is current (LLM/tool/review/memory work)."""
+    """Span nested under whatever is current (LLM/tool/review/memory work).
+
+    ``gen_ai_operation`` marks a model call (``chat``) or a tool call
+    (``execute_tool``) in the conventions' terms: the span gets
+    ``gen_ai.operation.name`` when it starts and ``error.type`` if it fails.
+    """
     with _tracer().start_as_current_span(name) as span:
         task_id = current_task_id()
         if task_id:
             span.set_attribute("orchestrator.task_id", task_id)
         span.set_attribute("orchestrator.kind", kind)
+        if gen_ai_operation:
+            span.set_attribute(GEN_AI_OPERATION_NAME, gen_ai_operation)
         for key, value in attrs.items():
             set_attr(span, key, value)
         try:
@@ -247,6 +268,8 @@ def child_span(
                 span.set_attribute("orchestrator.status", error_status(exc))
             else:
                 _mark_exception_status(span, exc)
+            if gen_ai_operation:
+                span.set_attribute(ERROR_TYPE, type(exc).__qualname__)
             raise
 
 
@@ -311,7 +334,7 @@ class TracedLLMClient:
     ):
         task_id = current_task_id()
         usage = self._admit(task_id) if task_id else None
-        with child_span(f"llm:{agent}", kind="llm", agent=agent) as span:
+        with child_span(f"llm:{agent}", kind="llm", gen_ai_operation="chat", agent=agent) as span:
             response = await self.inner.chat(
                 agent, messages, tools=tools, output_schema=output_schema, producer_provider=producer_provider
             )
@@ -353,6 +376,14 @@ class TracedLLMClient:
         set_attr(span, "prompt_tokens", response.prompt_tokens)
         set_attr(span, "completion_tokens", response.completion_tokens)
         set_attr(span, "cost_usd", cost)
+        # A real client names its model "<provider>:<model>"; a fixture's has no provider.
+        provider, separator, model = response.model.partition(":")
+        if not separator:
+            provider, model = "", response.model
+        set_attr(span, GEN_AI_PROVIDER_NAME, provider or None)
+        set_attr(span, GEN_AI_REQUEST_MODEL, model or None)
+        set_attr(span, GEN_AI_USAGE_INPUT_TOKENS, response.prompt_tokens)
+        set_attr(span, GEN_AI_USAGE_OUTPUT_TOKENS, response.completion_tokens)
         if response.tool_calls:
             set_attr(span, "tool_calls", [call.name for call in response.tool_calls])
         if self._calls is not None:
