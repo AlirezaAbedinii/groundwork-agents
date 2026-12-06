@@ -71,35 +71,10 @@ blind grades.
 
 ## How a request flows
 
-```mermaid
-flowchart TB
-    client(["Client: UI, API or eval harness"])
-    human(["Approver"])
-    subgraph agent["Agent service: services/agent"]
-        api["FastAPI"] --> plan["Supervisor plans from<br/>the tools each specialist owns"]
-        plan --> spec["Specialists: research,<br/>analysis, writing, code"]
-        spec --> reg["Tool registry: permissions,<br/>per-task limits, invocation log"]
-        spec --> review["Reviewer, on another provider<br/>by default, shown the tool results"]
-        review --> synth["Synthesis and<br/>file check"]
-    end
-    subgraph mcp["MCP server: mcp/"]
-        tools["search, ask, list_sources"]
-    end
-    subgraph retrieval["Retrieval service: services/rag"]
-        rag["FastAPI"] --> hybrid["BM25 and vectors, fused (RRF),<br/>re-ranked"]
-        hybrid --> gate["ask: refuse below the threshold,<br/>else answer with citations"]
-    end
-    local["db_query, file_read, file_write,<br/>code_exec, api_call"]
-    agentdb[("Postgres: tasks, tool log, traces,<br/>checkpoints, long-term memory")]
-    ragdb[("Postgres + pgvector:<br/>document chunks")]
-    client -->|"POST /tasks"| api
-    human -.->|"approve, modify, reject, take over"| api
-    api --- agentdb
-    reg --> local
-    reg -->|"MCP, streamable HTTP"| tools
-    tools -->|"HTTP: /v1/search, /v1/ask, /v1/documents"| rag
-    hybrid --- ragdb
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/request-path-dark.svg">
+  <img src="docs/img/request-path-light.svg" width="100%" alt="Transit map of a request. The agent line runs from POST /tasks through plan, specialists, review and synthesis to the answer, and a person can approve, modify, reject or take over at the plan, a subtask or the end. From the specialists, the tool registry leads to local tools or through the MCP server to the retrieval line: hybrid search, re-rank, then refuse or cite.">
+</picture>
 
 ## Layout
 

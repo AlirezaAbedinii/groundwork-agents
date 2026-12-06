@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 596" width="1000" height="596" role="img" aria-labelledby="title desc" font-family='-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif'>
+<title id="title">How a request flows through Groundwork</title>
+<desc id="desc">A request enters the agent service with POST /tasks and runs along the agent line: plan, specialists, review, synthesis and the answer; a person can approve, modify, reject or take over at the plan, a subtask or the end. The specialists call tools through the tool registry: local tools, or the MCP server's search, ask and list_sources, which call the retrieval API. Retrieval runs hybrid search (BM25 and vectors fused with RRF), re-ranks, and for ask refuses when the documents don't support an answer, or answers with citations.</desc>
+<style>.train{animation:ride 9s linear infinite;opacity:0}@keyframes ride{0.00%{transform:translate(60px,170px);opacity:0} 1.50%{transform:translate(60px,170px);opacity:1} 18.50%{transform:translate(400px,170px);opacity:1} 33.50%{transform:translate(400px,470px);opacity:1} 50.50%{transform:translate(740px,470px);opacity:1} 51.50%{transform:translate(740px,470px);opacity:0} 51.60%{transform:translate(400px,170px);opacity:0} 53.50%{transform:translate(400px,170px);opacity:1} 80.00%{transform:translate(930px,170px);opacity:1} 81.50%{transform:translate(930px,170px);opacity:0} 100.00%{transform:translate(930px,170px);opacity:0}}@media (prefers-reduced-motion: reduce){.train{animation:none;opacity:0}}</style>
+<rect x="40" y="24" width="128" height="26" rx="13" fill="#534AB7"/>
+<rect x="180" y="24" width="112" height="26" rx="13" fill="#5F5E5A"/>
+<rect x="304" y="24" width="156" height="26" rx="13" fill="#0F6E56"/>
+<line x1="520" y1="37" x2="520" y2="51" stroke="#1f2328" stroke-width="5" stroke-linecap="round" />
+<circle cx="600" cy="37" r="8" fill="#ffffff" stroke="#1f2328" stroke-width="3"/>
+<line x1="718" y1="37" x2="756" y2="37" stroke="#7F77DD" stroke-width="3" stroke-linecap="round" stroke-dasharray="6 6"/>
+<path d="M180 170 V128 Q180 112 196 112 H804 Q820 112 820 128 V170" fill="none" stroke="#7F77DD" stroke-width="3" stroke-dasharray="6 6" stroke-linecap="round"/>
+<line x1="400" y1="112" x2="400" y2="170" stroke="#7F77DD" stroke-width="3" stroke-linecap="round" stroke-dasharray="6 6"/>
+<line x1="60" y1="170" x2="930" y2="170" stroke="#7F77DD" stroke-width="8" stroke-linecap="round" />
+<line x1="60" y1="156" x2="60" y2="184" stroke="#7F77DD" stroke-width="8" stroke-linecap="round" />
+<line x1="930" y1="156" x2="930" y2="184" stroke="#7F77DD" stroke-width="8" stroke-linecap="round" />
+<line x1="180" y1="170" x2="180" y2="184" stroke="#7F77DD" stroke-width="6" stroke-linecap="round" />
+<line x1="640" y1="170" x2="640" y2="184" stroke="#7F77DD" stroke-width="6" stroke-linecap="round" />
+<line x1="820" y1="170" x2="820" y2="184" stroke="#7F77DD" stroke-width="6" stroke-linecap="round" />
+<line x1="400" y1="170" x2="400" y2="300" stroke="#7F77DD" stroke-width="8" stroke-linecap="round" />
+<line x1="160" y1="300" x2="400" y2="300" stroke="#7F77DD" stroke-width="8" stroke-linecap="round" />
+<line x1="160" y1="286" x2="160" y2="314" stroke="#7F77DD" stroke-width="8" stroke-linecap="round" />
+<line x1="400" y1="300" x2="400" y2="470" stroke="#888780" stroke-width="8" stroke-linecap="round" />
+<line x1="400" y1="470" x2="900" y2="470" stroke="#1D9E75" stroke-width="8" stroke-linecap="round" />
+<line x1="900" y1="456" x2="900" y2="484" stroke="#1D9E75" stroke-width="8" stroke-linecap="round" />
+<line x1="560" y1="470" x2="560" y2="484" stroke="#1D9E75" stroke-width="6" stroke-linecap="round" />
+<line x1="740" y1="470" x2="740" y2="484" stroke="#1D9E75" stroke-width="6" stroke-linecap="round" />
+<circle cx="400" cy="170" r="11" fill="#ffffff" stroke="#1f2328" stroke-width="3.5"/>
+<circle cx="400" cy="300" r="11" fill="#ffffff" stroke="#1f2328" stroke-width="3.5"/>
+<circle cx="400" cy="385" r="13" fill="#ffffff" stroke="#1f2328" stroke-width="3.5"/>
+<circle cx="400" cy="470" r="11" fill="#ffffff" stroke="#1f2328" stroke-width="3.5"/>
+<rect x="40" y="551" width="12" height="12" rx="2" fill="#534AB7"/>
+<rect x="40" y="573" width="12" height="12" rx="2" fill="#0F6E56"/>
+<circle class="train" r="6" fill="#1f2328" stroke="#ffffff" stroke-width="2"/>
+<text x="104" y="42" font-size="13" font-weight="600" text-anchor="middle" fill="#ffffff">agent service</text>
+<text x="236" y="42" font-size="13" font-weight="600" text-anchor="middle" fill="#ffffff">mcp server</text>
+<text x="382" y="42" font-size="13" font-weight="600" text-anchor="middle" fill="#ffffff">retrieval service</text>
+<text x="534" y="42" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">stop</text>
+<text x="616" y="42" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">interchange</text>
+<text x="768" y="42" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">pauses for a person</text>
+<text x="500" y="100" font-size="13" font-weight="400" text-anchor="middle" fill="#59636e">a person can approve, modify, reject or take over</text>
+<text x="60" y="116" font-size="15" font-weight="600" text-anchor="middle" fill="#1f2328">request</text>
+<text x="60" y="134" font-size="13" font-weight="400" text-anchor="middle" fill="#59636e">POST /tasks</text>
+<text x="930" y="140" font-size="15" font-weight="600" text-anchor="middle" fill="#1f2328">answer</text>
+<text x="180" y="208" font-size="15" font-weight="600" text-anchor="middle" fill="#1f2328">plan</text>
+<text x="180" y="226" font-size="13" font-weight="400" text-anchor="middle" fill="#59636e">from the tools each</text>
+<text x="180" y="244" font-size="13" font-weight="400" text-anchor="middle" fill="#59636e">specialist owns</text>
+<text x="420" y="208" font-size="15" font-weight="600" text-anchor="start" fill="#1f2328">specialists</text>
+<text x="420" y="226" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">research · analysis</text>
+<text x="420" y="244" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">writing · code</text>
+<text x="640" y="208" font-size="15" font-weight="600" text-anchor="middle" fill="#1f2328">review</text>
+<text x="640" y="226" font-size="13" font-weight="400" text-anchor="middle" fill="#59636e">another provider,</text>
+<text x="640" y="244" font-size="13" font-weight="400" text-anchor="middle" fill="#59636e">sees tool results</text>
+<text x="820" y="208" font-size="15" font-weight="600" text-anchor="middle" fill="#1f2328">synthesis</text>
+<text x="820" y="226" font-size="13" font-weight="400" text-anchor="middle" fill="#59636e">file check</text>
+<text x="420" y="296" font-size="15" font-weight="600" text-anchor="start" fill="#1f2328">tool registry</text>
+<text x="420" y="314" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">permissions · per-task limits · log</text>
+<text x="260" y="334" font-size="15" font-weight="600" text-anchor="middle" fill="#1f2328">local tools</text>
+<text x="260" y="352" font-size="13" font-weight="400" text-anchor="middle" fill="#59636e">db_query · file_read · file_write</text>
+<text x="260" y="370" font-size="13" font-weight="400" text-anchor="middle" fill="#59636e">code_exec · api_call</text>
+<text x="422" y="381" font-size="15" font-weight="600" text-anchor="start" fill="#1f2328">mcp server</text>
+<text x="422" y="399" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">search · ask · list_sources</text>
+<text x="422" y="417" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">streamable HTTP</text>
+<text x="380" y="466" font-size="15" font-weight="600" text-anchor="end" fill="#1f2328">retrieval API</text>
+<text x="380" y="484" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">/v1/search · /v1/ask</text>
+<text x="560" y="508" font-size="15" font-weight="600" text-anchor="middle" fill="#1f2328">hybrid search</text>
+<text x="560" y="526" font-size="13" font-weight="400" text-anchor="middle" fill="#59636e">BM25 + vectors, RRF</text>
+<text x="740" y="508" font-size="15" font-weight="600" text-anchor="middle" fill="#1f2328">re-rank</text>
+<text x="740" y="526" font-size="13" font-weight="400" text-anchor="middle" fill="#59636e">gte-reranker-modernbert-base</text>
+<text x="960" y="404" font-size="15" font-weight="600" text-anchor="end" fill="#1f2328">refuse | cite</text>
+<text x="960" y="422" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">ask refuses when the documents</text>
+<text x="960" y="440" font-size="13" font-weight="400" text-anchor="end" fill="#59636e">don't support an answer, or cites them</text>
+<text x="62" y="562" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">agent Postgres: tasks, plans, tool log, traces, checkpoints, long-term memory (pgvector)</text>
+<text x="62" y="584" font-size="13" font-weight="400" text-anchor="start" fill="#59636e">retrieval Postgres + pgvector: document chunks and their embeddings</text>
+</svg>
