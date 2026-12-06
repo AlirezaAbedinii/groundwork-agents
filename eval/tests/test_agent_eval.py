@@ -1505,7 +1505,7 @@ def test_a_published_single_pass_run_scores_as_before(tmp_path, tasks_file):
     # a single pass collected now, under version 3, adds only the agreement (none graded)
     scores = agent_eval.score_records(records)
     assert scores.keys() - {"across_passes", "baseline"} == scores.keys()
-    assert scores["agreement"]["n"] == 0
+    assert scores["agreement"] == {"graders": [], "between": []}
 
 
 def test_the_judges_agreement_with_a_persons_blind_grades(tmp_path, tasks_file):
@@ -1529,25 +1529,26 @@ def test_the_judges_agreement_with_a_persons_blind_grades(tmp_path, tasks_file):
     ]
     path = tmp_path / "task_grades.jsonl"
     path.write_text("".join(json.dumps(g) + "\n" for g in grades), "utf-8")
-    agreement = score(tmp_path)["scores"]["agreement"]
+    [agreement] = score(tmp_path)["scores"]["agreement"]["graders"]
     # judge: t01 c1 pass, t01 c2 pass, t02 c1 fail; person: fail, pass, fail
+    assert (agreement["grader"], agreement["kind"]) == ("person", "person")
     assert agreement["n"] == 3
     assert (agreement["agreement"]["k"], agreement["agreement"]["n"]) == (2, 3)
     # p_o = 2/3; the judge passes 2/3, the person 1/3: p_e = 2/9 + 2/9 = 4/9;
     # kappa = (2/3 - 4/9) / (1 - 4/9) = 0.4
     assert agreement["kappa"] == pytest.approx(0.4, abs=1e-6)
     assert agreement["confusion"] == {
-        "judge_pass": {"person_pass": 1, "person_fail": 1},
-        "judge_fail": {"person_pass": 0, "person_fail": 1},
+        "judge_pass": {"grader_pass": 1, "grader_fail": 1},
+        "judge_fail": {"grader_pass": 0, "grader_fail": 1},
     }
     assert [
-        (d["id"], d["criterion"], d["judge_pass"], d["person_pass"])
+        (d["id"], d["criterion"], d["judge_pass"], d["grader_pass"])
         for d in agreement["disagreements"]
     ] == [("t01", "c1", True, False)]
     md = (tmp_path / "report" / "agent.md").read_text()
     assert "## Task judge agreement with a person" in md
-    assert "Cohen's κ 0.400" in md
-    assert "| judge: pass | 1 | 1 |" in md and "| judge: fail | 0 | 1 |" in md
+    assert "| person | person | 3 | 0.667 " in md and "| 0.400 | 1 | 0 |" in md
+    assert "A model grader" not in md and "Between graders" not in md
     assert "names it \\| wrongly" in md
 
 
@@ -1559,7 +1560,7 @@ def test_a_grade_of_a_criterion_the_rules_decided_is_left_out(tmp_path):
         {"agent_task_id": t01, "criterion": c, "passed": True, "note": ""} for c in ("c1", "c3")
     ]
     records = agent_eval.build_records(tmp_path / "runs" / "run1")
-    agreement = agent_eval.score_records(records, grades=grades)["agreement"]
+    [agreement] = agent_eval.score_records(records, grades=grades)["agreement"]["graders"]
     assert agreement["n"] == 1  # c3, the judge's
 
 
@@ -1573,12 +1574,77 @@ def test_blind_grades_from_the_grading_tool_join_their_verdicts(tmp_path, tasks_
     path = tmp_path / "task_grades.jsonl"
     picked = sample_criteria(items, 30, seed=0)
     grade_tasks(picked, path, ask=lambda prompt: "p" if prompt == KEYS else "", out=lambda _: None)
-    agreement = score(tmp_path)["scores"]["agreement"]
+    [agreement] = score(tmp_path)["scores"]["agreement"]["graders"]
     # the person passes all six, the judge t01's four: p_o = 4/6 = p_e, so kappa is 0
     assert (agreement["n"], agreement["agreement"]["k"]) == (6, 4)
     assert agreement["kappa"] == pytest.approx(0.0, abs=1e-6)
-    assert agreement["confusion"]["judge_fail"] == {"person_pass": 2, "person_fail": 0}
+    assert agreement["confusion"]["judge_fail"] == {"grader_pass": 2, "grader_fail": 0}
     assert [(d["pass"], d["id"]) for d in agreement["disagreements"]] == [(1, "t02"), (2, "t02")]
+
+
+def model_grade(agent_task_id, criterion, passed, grader, note=""):
+    return {
+        "agent_task_id": agent_task_id,
+        "criterion": criterion,
+        "passed": passed,
+        "note": note,
+        "grader": grader,
+        "grader_kind": "model",
+    }
+
+
+def test_model_graders_are_shown_apart_and_against_each_other(tmp_path, tasks_file):
+    run(tmp_path, tasks_file, FakeAgent(scripts()))
+    t01, t02 = (raw(tmp_path)[i]["agent_task_id"] for i in ("t01", "t02"))
+    # judge: t01 c1 pass, t01 c2 pass, t02 c1 fail; grader-a agrees on all three,
+    # grader-b fails t01 c2
+    grades = [
+        model_grade(t01, "c1", True, "grader-a"),
+        model_grade(t01, "c2", True, "grader-a"),
+        model_grade(t02, "c1", False, "grader-a"),
+        model_grade(t01, "c1", True, "grader-b"),
+        model_grade(t01, "c2", False, "grader-b", "leaves out | the flag"),
+        model_grade(t02, "c1", False, "grader-b"),
+    ]
+    path = tmp_path / "task_grades.jsonl"
+    path.write_text("".join(json.dumps(g) + "\n" for g in grades), "utf-8")
+    agreement = score(tmp_path)["scores"]["agreement"]
+    a, b = agreement["graders"]
+    assert [(g["grader"], g["kind"], g["n"]) for g in (a, b)] == [
+        ("grader-a", "model", 3),
+        ("grader-b", "model", 3),
+    ]
+    assert a["kappa"] == pytest.approx(1.0) and not a["disagreements"]
+    # b: p_o = 2/3; the judge passes 2/3, b 1/3: p_e = 4/9, so kappa = 0.4
+    assert b["kappa"] == pytest.approx(0.4, abs=1e-6)
+    assert b["confusion"]["judge_pass"] == {"grader_pass": 1, "grader_fail": 1}
+    [between] = agreement["between"]
+    assert between["graders"] == ["grader-a", "grader-b"]
+    assert (between["n"], between["agreement"]["k"]) == (3, 2)
+    assert between["kappa"] == pytest.approx(0.4, abs=1e-6)
+    md = (tmp_path / "report" / "agent.md").read_text()
+    assert "## Task judge agreement with model graders" in md
+    assert "A model grader is not a person" in md
+    assert "| grader-a | model | 3 | 1.000 " in md and "| grader-b | model | 3 | 0.667 " in md
+    assert "| grader-a and grader-b | 3 | 0.667 " in md
+    row = "| grader-b | cross | 1 | t01 | c2 | docs | pass | fail | leaves out \\| the flag |"
+    assert row in md
+
+
+def test_a_grader_is_a_person_or_a_model_and_stays_one(tmp_path, tasks_file):
+    run(tmp_path, tasks_file, FakeAgent(scripts()))
+    t01 = raw(tmp_path)["t01"]["agent_task_id"]
+    records = agent_eval.build_records(tmp_path / "runs" / "run1")
+    person = {"agent_task_id": t01, "criterion": "c1", "passed": True, "note": ""}
+    mixed = [person, model_grade(t01, "c1", True, "grader-a")]
+    scores = agent_eval.score_records(records, grades=mixed)
+    assert [g["kind"] for g in scores["agreement"]["graders"]] == ["person", "model"]
+    md = report.agent_markdown(records[0], scores)
+    assert "## Task judge agreement with people and model graders" in md
+    with pytest.raises(ValueError, match="grader_kind"):
+        agent_eval.score_records(records, grades=[person | {"grader_kind": "llm"}])
+    with pytest.raises(ValueError, match="both person and model"):
+        agent_eval.score_records(records, grades=[person, person | {"grader_kind": "model"}])
 
 
 def test_diagnostics_name_each_pass(tmp_path, tasks_file):

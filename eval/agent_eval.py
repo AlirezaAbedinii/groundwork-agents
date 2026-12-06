@@ -53,8 +53,9 @@ from them with ``metrics``, and writes the report. A run of several passes, or w
 held-out tasks, also gets each task's result across passes: success in every run and in
 at least one, dev and held-out tasks apart. ``--baseline`` names an earlier run's
 records, and the report compares task by task with it. Under scoring version 3 the
-report also shows how the task judge agrees with a person's blind grades
-(``--grades``, written by ``python -m dataset.grade --kind tasks``).
+report also shows how the task judge agrees with blind grades (``--grades``): a
+person's, written by ``python -m dataset.grade --kind tasks``, or model graders', each
+grade naming its ``grader`` and ``grader_kind`` "model". Each grader is shown apart.
 
 ``diagnose`` never calls anything either. From the same compact records it counts where
 each run's work went missing (plan shape, subtasks finished without a tool, repeated and
@@ -67,6 +68,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import os
 import statistics
@@ -885,58 +887,97 @@ def baseline_scores(
     return out
 
 
+GRADER_KINDS = ("person", "model")
+SIDES = (("pass", True), ("fail", False))
+
+
+def _graders(grades: Sequence[dict]) -> dict[str, dict]:
+    """Each grader's name, kind and latest grade of each verdict, in the order the grades
+    first name them. A grade without ``grader`` is a person's, as the grading tool
+    writes it; ``grader_kind`` is "person" (the default) or "model"."""
+    graders: dict[str, dict] = {}
+    for g in grades:
+        name, kind = g.get("grader", "person"), g.get("grader_kind", "person")
+        if kind not in GRADER_KINDS:
+            raise ValueError(f"grader {name!r}: grader_kind must be one of {GRADER_KINDS}")
+        grader = graders.setdefault(name, {"kind": kind, "grades": {}})
+        if grader["kind"] != kind:
+            raise ValueError(f"grader {name!r} is graded as both {grader['kind']} and {kind}")
+        grader["grades"][(g["agent_task_id"], g["criterion"])] = g
+    return graders
+
+
 def judge_agreement(rows: Sequence[dict], grades: Sequence[dict]) -> dict:
-    """The task judge's criterion verdicts against a person's blind grades of the same
-    outputs (``python -m dataset.grade --kind tasks``).
+    """The task judge's criterion verdicts against blind grades of the same outputs, each
+    grader's apart: a person's (``python -m dataset.grade --kind tasks``) or a model
+    grader's, named by its grades' ``grader`` and ``grader_kind``.
 
     A grade joins the verdict on its criterion in the task run it was given for
-    (``agent_task_id``: a run's outputs never change); the latest grade of a verdict
-    wins. A criterion the scoring rules decided without the judge has no verdict of the
-    judge's to check, so it is left out. Raw agreement has a Wilson interval; kappa is
-    Cohen's (``metrics.cohens_kappa``). The confusion counts read judge by person.
+    (``agent_task_id``: a run's outputs never change); a grader's latest grade of a
+    verdict wins. A criterion the scoring rules decided without the judge has no verdict
+    of the judge's to check, so it is left out. Raw agreement has a Wilson interval; kappa
+    is Cohen's (``metrics.cohens_kappa``). The confusion counts read judge by grader. Two
+    or more graders are also compared with each other, pair by pair, on the verdicts both
+    graded.
     """
-    graded = {(g["agent_task_id"], g["criterion"]): g for g in grades}
-    pairs: list[tuple[dict, dict, dict]] = []
+    verdicts: list[tuple[dict, dict]] = []
     for r in rows:
         if not r["criteria"]:
             continue
         decided = {c.id for c in decided_criteria(AgentTask.model_validate(r["task"]), r)}
-        for c in r["criteria"]:
-            grade = graded.get((r["agent_task_id"], c["id"]))
-            if grade is not None and c["id"] not in decided:
-                pairs.append((r, c, grade))
-    judge = [c["passed"] for _, c, _ in pairs]
-    person = [g["passed"] for _, _, g in pairs]
-    both = list(zip(judge, person, strict=True))
-
-    def count(j: bool, p: bool) -> int:
-        return sum(pair == (j, p) for pair in both)
-
-    disagreements = [
-        {
-            "label": r["label"],
-            "pass": r.get("pass", 1),
-            "id": r["id"],
-            "criterion": c["id"],
-            "category": r["category"],
-            "judge_pass": c["passed"],
-            "person_pass": g["passed"],
-            "note": g.get("note", ""),
-        }
-        for r, c, g in pairs
-        if c["passed"] != g["passed"]
-    ]
-    disagreements.sort(key=lambda d: (d["label"], d["pass"], d["id"], d["criterion"]))
-    return {
-        "n": len(pairs),
-        "agreement": _rate([j == p for j, p in both]),
-        "kappa": metrics.cohens_kappa(judge, person) if pairs else None,
-        "confusion": {
-            "judge_pass": {"person_pass": count(True, True), "person_fail": count(True, False)},
-            "judge_fail": {"person_pass": count(False, True), "person_fail": count(False, False)},
-        },
-        "disagreements": disagreements,
-    }
+        verdicts += [(r, c) for c in r["criteria"] if c["id"] not in decided]
+    out: dict = {"graders": [], "between": []}
+    joined: dict[str, dict[tuple[str, str], bool]] = {}
+    for name, grader in _graders(grades).items():
+        pairs = [
+            (r, c, g)
+            for r, c in verdicts
+            if (g := grader["grades"].get((r["agent_task_id"], c["id"]))) is not None
+        ]
+        joined[name] = {(r["agent_task_id"], c["id"]): g["passed"] for r, c, g in pairs}
+        both = [(c["passed"], g["passed"]) for _, c, g in pairs]
+        tally = Counter(both)
+        disagreements = [
+            {
+                "label": r["label"],
+                "pass": r.get("pass", 1),
+                "id": r["id"],
+                "criterion": c["id"],
+                "category": r["category"],
+                "judge_pass": c["passed"],
+                "grader_pass": g["passed"],
+                "note": g.get("note", ""),
+            }
+            for r, c, g in pairs
+            if c["passed"] != g["passed"]
+        ]
+        disagreements.sort(key=lambda d: (d["label"], d["pass"], d["id"], d["criterion"]))
+        out["graders"].append(
+            {
+                "grader": name,
+                "kind": grader["kind"],
+                "n": len(pairs),
+                "agreement": _rate([j == p for j, p in both]),
+                "kappa": metrics.cohens_kappa(*zip(*both, strict=True)) if pairs else None,
+                "confusion": {
+                    f"judge_{j}": {f"grader_{p}": tally[(jv, pv)] for p, pv in SIDES}
+                    for j, jv in SIDES
+                },
+                "disagreements": disagreements,
+            }
+        )
+    for a, b in itertools.combinations(joined, 2):
+        common = [k for k in joined[a] if k in joined[b]]
+        first, second = [joined[a][k] for k in common], [joined[b][k] for k in common]
+        out["between"].append(
+            {
+                "graders": [a, b],
+                "n": len(common),
+                "agreement": _rate([x == y for x, y in zip(first, second, strict=True)]),
+                "kappa": metrics.cohens_kappa(first, second) if common else None,
+            }
+        )
+    return out
 
 
 def score_records(
@@ -1175,8 +1216,9 @@ def main(
         "--grades",
         type=Path,
         default=Path("golden/task_grades.jsonl"),
-        help="a person's blind grades of task-judge verdicts (python -m dataset.grade --kind"
-        " tasks), for the judge's agreement under scoring version 3",
+        help="blind grades of task-judge verdicts, a person's (python -m dataset.grade --kind"
+        " tasks) or model graders' (grader, grader_kind), for the judge's agreement under"
+        " scoring version 3",
     )
     diagnose = sub.add_parser(
         "diagnose",

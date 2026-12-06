@@ -263,3 +263,22 @@ answer judge (ADR 0006), had never been compared with a person.
 - **Published reports.** None of these sections appears in the report of a single-pass
   run without held-out tasks or a baseline, nor agreement for records under versions 1
   and 2. So the published run re-scores byte for byte.
+
+## Addendum, 2026-12-06: model graders, named as such
+
+A grader of the task judge's verdicts may be a model instead of a person. Its grades say
+so, and the report keeps each grader apart.
+
+- **Grades name their grader.** A grade may carry `grader`, a name, and `grader_kind`,
+  "person" or "model". A grade without them is a person's, as `dataset.grade` writes
+  it. A grader keeps one kind, and `score` refuses an unknown kind or a grader given two.
+- **Each grader apart.** `score` joins each grader's grades with the verdicts as before:
+  by agent task id and criterion, the latest grade winning. For each grader it reports
+  raw agreement with its interval, Cohen's κ, the two kinds of disagreement, and every
+  disagreement. Two or more graders are also compared with each other, pair by pair, on
+  the verdicts both graded.
+- **Named in the report.** The section's title says who graded: a person, people, model
+  graders, or both. When any grader is a model, the report says that a model grader is
+  not a person, and can make the judge's mistakes, more so a model from the judge's
+  provider. A model grader is given the same blind view as a person: the request, the
+  criterion and the outputs it is about.

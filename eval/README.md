@@ -233,7 +233,9 @@ against it with an exact McNemar test. To check the task judge, a person grades 
 3). They see what the judge saw for each criterion, never its verdict. The grades go to
 `golden/task_grades.jsonl`, and `score` reports raw agreement, the confusion counts and
 Cohen's κ ([ADR 0008](../docs/decisions/0008-agent-evaluation.md), addendum of
-2026-12-03):
+2026-12-03). A grader may also be a model. Each of its grades then names its `grader`
+and `grader_kind` "model". The report shows each grader apart, compares the graders with
+each other, and says that a model grader is not a person (addendum of 2026-12-06):
 
 ```bash
 .venv/bin/python -m agent_eval run --label cross --run-id my-run --max-cost-usd 3.00 --repeat 2

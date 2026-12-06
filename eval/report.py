@@ -1026,54 +1026,106 @@ def _baseline_section(scores: dict, labels: list[str]) -> list[str]:
     return lines
 
 
+def _graders_title(graders: list[dict]) -> str:
+    kinds = {g["kind"] for g in graders}
+    if kinds == {"model"}:
+        return "model graders"
+    if kinds == {"person"}:
+        return "a person" if len(graders) == 1 else "people"
+    return "people and model graders"
+
+
+def _kappa_text(kappa: float | None) -> str:
+    return "n/a (both raters constant)" if kappa is None else f"{kappa:.3f}"
+
+
 def _agreement_section(scores: dict, run_id: str) -> list[str]:
     agreement = scores["agreement"]
-    lines = ["", "## Task judge agreement with a person", ""]
-    if not agreement["n"]:
+    graders = [g for g in agreement["graders"] if g["n"]]
+    title = _graders_title(graders) if graders else "a person"
+    lines = ["", f"## Task judge agreement with {title}", ""]
+    if not graders:
         return lines + [
             "No blind grades for this run yet: `python -m dataset.grade --kind tasks --run-id "
             f"{run_id}` samples about 30 verdicts, stratified by category and verdict."
         ]
-    kappa = agreement["kappa"]
-    kappa_text = "n/a (both raters constant)" if kappa is None else f"{kappa:.3f}"
-    confusion = agreement["confusion"]
+    caveat = (
+        " A model grader is not a person: it can make the judge's mistakes, more so a model"
+        " from the judge's provider."
+        if any(g["kind"] == "model" for g in graders)
+        else ""
+    )
     lines += [
-        f"{agreement['n']} criterion verdicts graded pass or fail by a person who saw what the "
-        "judge saw for each (the request, the criterion and the outputs it is about), but not "
-        f"the judge's verdict: raw agreement {_rate_text(agreement['agreement'])}, Cohen's κ "
-        f"{kappa_text}. With this few verdicts, κ is a coarse check.",
+        "Each grader graded criterion verdicts pass or fail seeing what the judge saw for each "
+        "(the request, the criterion and the outputs it is about), and neither the judge's "
+        "verdict nor another grader's grades. With this few verdicts, κ is a coarse check."
+        + caveat,
         "",
         *_table(
-            ["", "person: pass", "person: fail"],
+            [
+                "grader",
+                "kind",
+                "verdicts",
+                "agreement with the judge",
+                "Cohen's κ",
+                "judge pass, grader fail",
+                "judge fail, grader pass",
+            ],
             [
                 [
-                    f"judge: {side}",
-                    str(confusion[f"judge_{side}"]["person_pass"]),
-                    str(confusion[f"judge_{side}"]["person_fail"]),
+                    g["grader"],
+                    g["kind"],
+                    str(g["n"]),
+                    _rate_text(g["agreement"]),
+                    _kappa_text(g["kappa"]),
+                    str(g["confusion"]["judge_pass"]["grader_fail"]),
+                    str(g["confusion"]["judge_fail"]["grader_pass"]),
                 ]
-                for side in ("pass", "fail")
+                for g in graders
             ],
         ),
     ]
-    if disagreements := agreement["disagreements"]:
+    if between := [b for b in agreement["between"] if b["n"]]:
         lines += [
             "",
-            "Where they disagree:",
+            "Between graders, on the verdicts both graded:",
             "",
             *_table(
-                ["label", "pass", "task", "criterion", "category", "judge", "person", "note"],
+                ["graders", "verdicts", "agreement", "Cohen's κ"],
                 [
                     [
+                        " and ".join(b["graders"]),
+                        str(b["n"]),
+                        _rate_text(b["agreement"]),
+                        _kappa_text(b["kappa"]),
+                    ]
+                    for b in between
+                ],
+            ),
+        ]
+    if disagreements := [(g["grader"], d) for g in graders for d in g["disagreements"]]:
+        lines += [
+            "",
+            "Where a grader and the judge disagree:",
+            "",
+            *_table(
+                [
+                    *("grader", "label", "pass", "task", "criterion", "category"),
+                    *("judge", "grade", "note"),
+                ],
+                [
+                    [
+                        grader,
                         d["label"],
                         str(d["pass"]),
                         d["id"],
                         d["criterion"],
                         d["category"],
                         _pass_fail(d["judge_pass"]),
-                        _pass_fail(d["person_pass"]),
+                        _pass_fail(d["grader_pass"]),
                         d["note"].replace("|", "\\|") or "-",
                     ]
-                    for d in disagreements
+                    for grader, d in disagreements
                 ],
             ),
         ]
