@@ -1,0 +1,1227 @@
+{
+  "run": {
+    "labels": {
+      "cross": {
+        "collected": "2026-12-03",
+        "config": {
+          "code_exec": "docker",
+          "max_plan_subtasks": 4,
+          "max_task_cost_usd": 0.1,
+          "max_task_llm_calls": 60,
+          "mcp_rag": true,
+          "mock_llm": false,
+          "models": {
+            "memory": "openai:gpt-4o-mini",
+            "reviewer": "anthropic:claude-sonnet-5",
+            "specialist": "openai:gpt-4o-mini",
+            "supervisor": "openai:gpt-4o"
+          },
+          "plan_lint": "enforce",
+          "result_budget_chars": {
+            "api_call": 2000,
+            "code_exec": 2000,
+            "db_query": 2000,
+            "file_read": 2000,
+            "file_write": 2000,
+            "rag_ask": 8000,
+            "rag_list_sources": 4000,
+            "rag_search": 4000,
+            "web_search": 2000
+          },
+          "reviewer_provider": "cross",
+          "run_mode": "inline",
+          "telemetry": false,
+          "working_memory": "postgres"
+        },
+        "judges": [
+          "anthropic:claude-haiku-4-5 prompts v3"
+        ],
+        "missing": 0,
+        "repeat": 2,
+        "tasks": {
+          "file": "agent_tasks.jsonl",
+          "sha256": "b22a3d8838b768e8682635df93e96afb07e86db2f5ac7a8111d29af40ffaf5b2"
+        },
+        "unjudged": 0
+      }
+    },
+    "record": "run",
+    "run_id": "2026-12-03-pk16"
+  },
+  "scores": {
+    "across_passes": {
+      "cross": {
+        "passes": 2,
+        "splits": {
+          "dev": {
+            "any": {
+              "ci": [
+                0.423689,
+                0.873195
+              ],
+              "k": 9,
+              "n": 13,
+              "rate": 0.692308
+            },
+            "by_pass": [
+              {
+                "ci": [
+                  0.355225,
+                  0.822906
+                ],
+                "k": 8,
+                "n": 13,
+                "rate": 0.615385
+              },
+              {
+                "ci": [
+                  0.423689,
+                  0.873195
+                ],
+                "k": 9,
+                "n": 13,
+                "rate": 0.692308
+              }
+            ],
+            "every": {
+              "ci": [
+                0.355225,
+                0.822906
+              ],
+              "k": 8,
+              "n": 13,
+              "rate": 0.615385
+            },
+            "incomplete": [],
+            "tasks": 13,
+            "varied": [
+              "t02"
+            ]
+          }
+        },
+        "tasks": [
+          {
+            "any": false,
+            "category": "docs",
+            "every": false,
+            "held_out": false,
+            "id": "t01",
+            "results": [
+              false,
+              false
+            ]
+          },
+          {
+            "any": true,
+            "category": "docs",
+            "every": false,
+            "held_out": false,
+            "id": "t02",
+            "results": [
+              false,
+              true
+            ]
+          },
+          {
+            "any": true,
+            "category": "docs",
+            "every": true,
+            "held_out": false,
+            "id": "t03",
+            "results": [
+              true,
+              true
+            ]
+          },
+          {
+            "any": true,
+            "category": "docs",
+            "every": true,
+            "held_out": false,
+            "id": "t04",
+            "results": [
+              true,
+              true
+            ]
+          },
+          {
+            "any": false,
+            "category": "docs",
+            "every": false,
+            "held_out": false,
+            "id": "t05",
+            "results": [
+              false,
+              false
+            ]
+          },
+          {
+            "any": true,
+            "category": "docs",
+            "every": true,
+            "held_out": false,
+            "id": "t06",
+            "results": [
+              true,
+              true
+            ]
+          },
+          {
+            "any": true,
+            "category": "data",
+            "every": true,
+            "held_out": false,
+            "id": "t07",
+            "results": [
+              true,
+              true
+            ]
+          },
+          {
+            "any": true,
+            "category": "data",
+            "every": true,
+            "held_out": false,
+            "id": "t08",
+            "results": [
+              true,
+              true
+            ]
+          },
+          {
+            "any": true,
+            "category": "data",
+            "every": true,
+            "held_out": false,
+            "id": "t09",
+            "results": [
+              true,
+              true
+            ]
+          },
+          {
+            "any": true,
+            "category": "code",
+            "every": true,
+            "held_out": false,
+            "id": "t10",
+            "results": [
+              true,
+              true
+            ]
+          },
+          {
+            "any": false,
+            "category": "code",
+            "every": false,
+            "held_out": false,
+            "id": "t11",
+            "results": [
+              false,
+              false
+            ]
+          },
+          {
+            "any": false,
+            "category": "multi",
+            "every": false,
+            "held_out": false,
+            "id": "t12",
+            "results": [
+              false,
+              false
+            ]
+          },
+          {
+            "any": true,
+            "category": "no_answer",
+            "every": true,
+            "held_out": false,
+            "id": "t16",
+            "results": [
+              true,
+              true
+            ]
+          }
+        ]
+      }
+    },
+    "agreement": {
+      "between": [
+        {
+          "agreement": {
+            "ci": [
+              0.824115,
+              1.0
+            ],
+            "k": 18,
+            "n": 18,
+            "rate": 1.0
+          },
+          "graders": [
+            "gemini-neon-4",
+            "gpt-6.2-sol"
+          ],
+          "kappa": 1.0,
+          "n": 18
+        }
+      ],
+      "graders": [
+        {
+          "agreement": {
+            "ci": [
+              0.742422,
+              0.990125
+            ],
+            "k": 17,
+            "n": 18,
+            "rate": 0.944444
+          },
+          "confusion": {
+            "judge_fail": {
+              "grader_fail": 1,
+              "grader_pass": 1
+            },
+            "judge_pass": {
+              "grader_fail": 0,
+              "grader_pass": 16
+            }
+          },
+          "disagreements": [
+            {
+              "category": "docs",
+              "criterion": "c5",
+              "grader_pass": true,
+              "id": "t02",
+              "judge_pass": false,
+              "label": "cross",
+              "note": "",
+              "pass": 1
+            }
+          ],
+          "grader": "gemini-neon-4",
+          "kappa": 0.64,
+          "kind": "model",
+          "n": 18
+        },
+        {
+          "agreement": {
+            "ci": [
+              0.742422,
+              0.990125
+            ],
+            "k": 17,
+            "n": 18,
+            "rate": 0.944444
+          },
+          "confusion": {
+            "judge_fail": {
+              "grader_fail": 1,
+              "grader_pass": 1
+            },
+            "judge_pass": {
+              "grader_fail": 0,
+              "grader_pass": 16
+            }
+          },
+          "disagreements": [
+            {
+              "category": "docs",
+              "criterion": "c5",
+              "grader_pass": true,
+              "id": "t02",
+              "judge_pass": false,
+              "label": "cross",
+              "note": "",
+              "pass": 1
+            }
+          ],
+          "grader": "gpt-6.2-sol",
+          "kappa": 0.64,
+          "kind": "model",
+          "n": 18
+        }
+      ]
+    },
+    "baseline": {
+      "labels": {
+        "cross": {
+          "any": {
+            "ci": [
+              0.423689,
+              0.873195
+            ],
+            "k": 9,
+            "n": 13,
+            "rate": 0.692308
+          },
+          "before": {
+            "t01": false,
+            "t02": false,
+            "t03": false,
+            "t04": false,
+            "t05": false,
+            "t06": false,
+            "t07": false,
+            "t08": false,
+            "t09": false,
+            "t10": true,
+            "t11": false,
+            "t12": false,
+            "t16": false
+          },
+          "by_pass": [
+            {
+              "ci": [
+                0.355225,
+                0.822906
+              ],
+              "k": 8,
+              "n": 13,
+              "rate": 0.615385
+            },
+            {
+              "ci": [
+                0.423689,
+                0.873195
+              ],
+              "k": 9,
+              "n": 13,
+              "rate": 0.692308
+            }
+          ],
+          "collected": "2026-10-14",
+          "every": {
+            "ci": [
+              0.355225,
+              0.822906
+            ],
+            "k": 8,
+            "n": 13,
+            "rate": 0.615385
+          },
+          "n": 13,
+          "not_in_baseline": [],
+          "paired": [
+            {
+              "only_after": [
+                "t03",
+                "t04",
+                "t06",
+                "t07",
+                "t08",
+                "t09",
+                "t16"
+              ],
+              "only_before": [],
+              "p_value": 0.015625,
+              "pass": 1
+            },
+            {
+              "only_after": [
+                "t02",
+                "t03",
+                "t04",
+                "t06",
+                "t07",
+                "t08",
+                "t09",
+                "t16"
+              ],
+              "only_before": [],
+              "p_value": 0.007812,
+              "pass": 2
+            }
+          ],
+          "success_before": {
+            "ci": [
+              0.01371,
+              0.333145
+            ],
+            "k": 1,
+            "n": 13,
+            "rate": 0.076923
+          }
+        }
+      },
+      "run_id": "2026-10-14-agents",
+      "scoring": [
+        1
+      ]
+    },
+    "cross_vs_same": null,
+    "labels": {
+      "cross": {
+        "approvals": 10,
+        "by_category": {
+          "code": {
+            "ci": [
+              0.150036,
+              0.849964
+            ],
+            "k": 2,
+            "n": 4,
+            "rate": 0.5
+          },
+          "data": {
+            "ci": [
+              0.609657,
+              1.0
+            ],
+            "k": 6,
+            "n": 6,
+            "rate": 1.0
+          },
+          "docs": {
+            "ci": [
+              0.319507,
+              0.806743
+            ],
+            "k": 7,
+            "n": 12,
+            "rate": 0.583333
+          },
+          "multi": {
+            "ci": [
+              0.0,
+              0.657628
+            ],
+            "k": 0,
+            "n": 2,
+            "rate": 0.0
+          },
+          "no_answer": {
+            "ci": [
+              0.342372,
+              1.0
+            ],
+            "k": 2,
+            "n": 2,
+            "rate": 1.0
+          }
+        },
+        "calls_per_task": 3.384615,
+        "completed": {
+          "ci": [
+            0.758581,
+            0.978645
+          ],
+          "k": 24,
+          "n": 26,
+          "rate": 0.923077
+        },
+        "cost_per_completed_task": 0.022016,
+        "cost_per_task": 0.023635,
+        "cost_total": 0.614521,
+        "error_rate": 0.0,
+        "escalations": 10,
+        "forbidden_calls": 0,
+        "judge_cost": 0.064594,
+        "must_call_recall": 1.0,
+        "n": 26,
+        "non_critical": {
+          "ci": [
+            0.436491,
+            0.969947
+          ],
+          "k": 5,
+          "n": 6,
+          "rate": 0.833333
+        },
+        "outcomes": {
+          "completed": 24,
+          "failed": 2
+        },
+        "precision": 1.0,
+        "review_score_mean": 4.185185,
+        "reviewed_subtasks": 27,
+        "rework_rate": 0.2,
+        "subtasks": 30,
+        "success": {
+          "ci": [
+            0.462202,
+            0.80588
+          ],
+          "k": 17,
+          "n": 26,
+          "rate": 0.653846
+        },
+        "tasks_escalated": 3,
+        "tasks_with_forbidden_calls": 0,
+        "unjudged": 0,
+        "wall_clock_per_completed_task": 31.370347,
+        "wall_clock_per_task": 36.134819
+      }
+    },
+    "scoring": [
+      3
+    ],
+    "tasks": {
+      "cross": [
+        {
+          "agent_task_id": "eef24fba135d4f11a70fb9be240c9319",
+          "approvals": 0,
+          "category": "docs",
+          "completed": true,
+          "cost_usd": 0.017299,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t01",
+          "judge_cost_usd": 0.003889,
+          "must_call_recall": 1.0,
+          "n_calls": 2,
+          "non_critical": [
+            true
+          ],
+          "outcome": "completed",
+          "pass": 1,
+          "precision": 1.0,
+          "review_scores": [
+            4
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": false,
+          "wall_clock_s": 37.322503
+        },
+        {
+          "agent_task_id": "f1d9c791c2b74ff785a46df2599e1db5",
+          "approvals": 0,
+          "category": "docs",
+          "completed": true,
+          "cost_usd": 0.017781,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t02",
+          "judge_cost_usd": 0.004029,
+          "must_call_recall": 1.0,
+          "n_calls": 2,
+          "non_critical": [
+            false
+          ],
+          "outcome": "completed",
+          "pass": 1,
+          "precision": 1.0,
+          "review_scores": [
+            5
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": false,
+          "wall_clock_s": 25.183226
+        },
+        {
+          "agent_task_id": "dee3aba1698a46ed95bd678639ccaae8",
+          "approvals": 0,
+          "category": "docs",
+          "completed": true,
+          "cost_usd": 0.045381,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t03",
+          "judge_cost_usd": 0.004071,
+          "must_call_recall": 1.0,
+          "n_calls": 7,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 1,
+          "precision": 1.0,
+          "review_scores": [
+            3
+          ],
+          "reworked": 1,
+          "subtasks": 1,
+          "success": true,
+          "wall_clock_s": 89.766096
+        },
+        {
+          "agent_task_id": "0beb619688d3415e8cedfec0fb9aa2e1",
+          "approvals": 0,
+          "category": "docs",
+          "completed": true,
+          "cost_usd": 0.026106,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t04",
+          "judge_cost_usd": 0.004037,
+          "must_call_recall": 1.0,
+          "n_calls": 4,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 1,
+          "precision": 1.0,
+          "review_scores": [
+            4
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": true,
+          "wall_clock_s": 44.514673
+        },
+        {
+          "agent_task_id": "372112b5cd354d66b793bca38a3f410b",
+          "approvals": 2,
+          "category": "docs",
+          "completed": true,
+          "cost_usd": 0.071232,
+          "error_rate": 0.0,
+          "escalations": 2,
+          "forbidden_calls": 0,
+          "id": "t05",
+          "judge_cost_usd": 0.004098,
+          "must_call_recall": 1.0,
+          "n_calls": 9,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 1,
+          "precision": 1.0,
+          "review_scores": [
+            5
+          ],
+          "reworked": 1,
+          "subtasks": 1,
+          "success": false,
+          "wall_clock_s": 121.966395
+        },
+        {
+          "agent_task_id": "90fa3ead0c5342cf887b1730172c1339",
+          "approvals": 0,
+          "category": "docs",
+          "completed": true,
+          "cost_usd": 0.021417,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t06",
+          "judge_cost_usd": 0.003259,
+          "must_call_recall": 1.0,
+          "n_calls": 2,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 1,
+          "precision": 1.0,
+          "review_scores": [
+            5
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": true,
+          "wall_clock_s": 28.682499
+        },
+        {
+          "agent_task_id": "5a77d8901e0447b38b622d81eaeb7dfb",
+          "approvals": 0,
+          "category": "data",
+          "completed": true,
+          "cost_usd": 0.013335,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t07",
+          "judge_cost_usd": 0.0,
+          "must_call_recall": 1.0,
+          "n_calls": 1,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 1,
+          "precision": 1.0,
+          "review_scores": [
+            5
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": true,
+          "wall_clock_s": 7.834659
+        },
+        {
+          "agent_task_id": "83512835cec34b9ab8d0bf436f521469",
+          "approvals": 0,
+          "category": "data",
+          "completed": true,
+          "cost_usd": 0.012094,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t08",
+          "judge_cost_usd": 0.002628,
+          "must_call_recall": 1.0,
+          "n_calls": 1,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 1,
+          "precision": 1.0,
+          "review_scores": [
+            5
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": true,
+          "wall_clock_s": 10.972496
+        },
+        {
+          "agent_task_id": "e92fc95422f04e289b12c231e14c3b5d",
+          "approvals": 0,
+          "category": "data",
+          "completed": true,
+          "cost_usd": 0.022906,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t09",
+          "judge_cost_usd": 0.002935,
+          "must_call_recall": 1.0,
+          "n_calls": 6,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 1,
+          "precision": 1.0,
+          "review_scores": [
+            5
+          ],
+          "reworked": 1,
+          "subtasks": 1,
+          "success": true,
+          "wall_clock_s": 31.950428
+        },
+        {
+          "agent_task_id": "f226cc5b19264f61ac7789fecfa2e2ab",
+          "approvals": 0,
+          "category": "code",
+          "completed": true,
+          "cost_usd": 0.014769,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t10",
+          "judge_cost_usd": 0.0,
+          "must_call_recall": 1.0,
+          "n_calls": 2,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 1,
+          "precision": 1.0,
+          "review_scores": [
+            5
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": true,
+          "wall_clock_s": 11.12073
+        },
+        {
+          "agent_task_id": "e7661b184b7441518b2e163fd7a4d1b0",
+          "approvals": 0,
+          "category": "code",
+          "completed": true,
+          "cost_usd": 0.016787,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t11",
+          "judge_cost_usd": 0.0,
+          "must_call_recall": 1.0,
+          "n_calls": 2,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 1,
+          "precision": 1.0,
+          "review_scores": [
+            5
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": false,
+          "wall_clock_s": 15.664921
+        },
+        {
+          "agent_task_id": "5511867905a54561b0383bed89c6d233",
+          "approvals": 4,
+          "category": "multi",
+          "completed": false,
+          "cost_usd": 0.058992,
+          "error_rate": 0.0,
+          "escalations": 4,
+          "forbidden_calls": 0,
+          "id": "t12",
+          "judge_cost_usd": 0.0,
+          "must_call_recall": 1.0,
+          "n_calls": 11,
+          "non_critical": [],
+          "outcome": "failed",
+          "pass": 1,
+          "precision": 1.0,
+          "review_scores": [
+            5,
+            1
+          ],
+          "reworked": 1,
+          "subtasks": 3,
+          "success": false,
+          "wall_clock_s": 107.491115
+        },
+        {
+          "agent_task_id": "45f00b3513f94551b22d15a4faa9e704",
+          "approvals": 0,
+          "category": "no_answer",
+          "completed": true,
+          "cost_usd": 0.009051,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t16",
+          "judge_cost_usd": 0.003243,
+          "must_call_recall": 1.0,
+          "n_calls": 1,
+          "non_critical": [
+            true
+          ],
+          "outcome": "completed",
+          "pass": 1,
+          "precision": 1.0,
+          "review_scores": [
+            4
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": true,
+          "wall_clock_s": 11.511813
+        },
+        {
+          "agent_task_id": "df377a7ffa53404fb93ab5f0f9f69f41",
+          "approvals": 0,
+          "category": "docs",
+          "completed": true,
+          "cost_usd": 0.023238,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t01",
+          "judge_cost_usd": 0.003875,
+          "must_call_recall": 1.0,
+          "n_calls": 2,
+          "non_critical": [
+            true
+          ],
+          "outcome": "completed",
+          "pass": 2,
+          "precision": 1.0,
+          "review_scores": [
+            3
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": false,
+          "wall_clock_s": 27.2416
+        },
+        {
+          "agent_task_id": "65ff909bc176491694a39090b168ab79",
+          "approvals": 0,
+          "category": "docs",
+          "completed": true,
+          "cost_usd": 0.017303,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t02",
+          "judge_cost_usd": 0.004022,
+          "must_call_recall": 1.0,
+          "n_calls": 2,
+          "non_critical": [
+            true
+          ],
+          "outcome": "completed",
+          "pass": 2,
+          "precision": 1.0,
+          "review_scores": [
+            4
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": true,
+          "wall_clock_s": 26.241507
+        },
+        {
+          "agent_task_id": "eca85ac12a474f99979ca0b9c7ad714e",
+          "approvals": 0,
+          "category": "docs",
+          "completed": true,
+          "cost_usd": 0.028795,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t03",
+          "judge_cost_usd": 0.004091,
+          "must_call_recall": 1.0,
+          "n_calls": 3,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 2,
+          "precision": 1.0,
+          "review_scores": [
+            3
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": true,
+          "wall_clock_s": 48.987963
+        },
+        {
+          "agent_task_id": "95f4fe4a573d43ca8640516cfd330434",
+          "approvals": 0,
+          "category": "docs",
+          "completed": true,
+          "cost_usd": 0.021509,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t04",
+          "judge_cost_usd": 0.003943,
+          "must_call_recall": 1.0,
+          "n_calls": 4,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 2,
+          "precision": 1.0,
+          "review_scores": [
+            3
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": true,
+          "wall_clock_s": 42.723243
+        },
+        {
+          "agent_task_id": "b02cb583a6dd41658aae0d74c3900c99",
+          "approvals": 0,
+          "category": "docs",
+          "completed": true,
+          "cost_usd": 0.024063,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t05",
+          "judge_cost_usd": 0.00389,
+          "must_call_recall": 1.0,
+          "n_calls": 2,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 2,
+          "precision": 1.0,
+          "review_scores": [
+            3
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": false,
+          "wall_clock_s": 30.808685
+        },
+        {
+          "agent_task_id": "d3a992dc7f184586a47a50678e036602",
+          "approvals": 0,
+          "category": "docs",
+          "completed": true,
+          "cost_usd": 0.021824,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t06",
+          "judge_cost_usd": 0.003739,
+          "must_call_recall": 1.0,
+          "n_calls": 2,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 2,
+          "precision": 1.0,
+          "review_scores": [
+            4
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": true,
+          "wall_clock_s": 33.416666
+        },
+        {
+          "agent_task_id": "473d9f43953742cd837def6d27e7894e",
+          "approvals": 0,
+          "category": "data",
+          "completed": true,
+          "cost_usd": 0.013076,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t07",
+          "judge_cost_usd": 0.0,
+          "must_call_recall": 1.0,
+          "n_calls": 1,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 2,
+          "precision": 1.0,
+          "review_scores": [
+            5
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": true,
+          "wall_clock_s": 7.4466
+        },
+        {
+          "agent_task_id": "e51ec67438134a218aa2c48dd0b11dea",
+          "approvals": 0,
+          "category": "data",
+          "completed": true,
+          "cost_usd": 0.025562,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t08",
+          "judge_cost_usd": 0.002631,
+          "must_call_recall": 1.0,
+          "n_calls": 1,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 2,
+          "precision": 1.0,
+          "review_scores": [
+            3
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": true,
+          "wall_clock_s": 26.945692
+        },
+        {
+          "agent_task_id": "6ff0632319e043a591574a9df89b05d5",
+          "approvals": 0,
+          "category": "data",
+          "completed": true,
+          "cost_usd": 0.023143,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t09",
+          "judge_cost_usd": 0.003058,
+          "must_call_recall": 1.0,
+          "n_calls": 5,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 2,
+          "precision": 1.0,
+          "review_scores": [
+            5
+          ],
+          "reworked": 1,
+          "subtasks": 1,
+          "success": true,
+          "wall_clock_s": 26.871635
+        },
+        {
+          "agent_task_id": "d32e2523aee246fd9e134b0e7916210c",
+          "approvals": 0,
+          "category": "code",
+          "completed": true,
+          "cost_usd": 0.01496,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t10",
+          "judge_cost_usd": 0.0,
+          "must_call_recall": 1.0,
+          "n_calls": 2,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 2,
+          "precision": 1.0,
+          "review_scores": [
+            5
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": true,
+          "wall_clock_s": 11.578865
+        },
+        {
+          "agent_task_id": "6185343be5f44df69478829c2f174a50",
+          "approvals": 0,
+          "category": "code",
+          "completed": true,
+          "cost_usd": 0.016565,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t11",
+          "judge_cost_usd": 0.0,
+          "must_call_recall": 1.0,
+          "n_calls": 2,
+          "non_critical": [],
+          "outcome": "completed",
+          "pass": 2,
+          "precision": 1.0,
+          "review_scores": [
+            5
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": false,
+          "wall_clock_s": 17.226057
+        },
+        {
+          "agent_task_id": "11d68248dcf3404da162be86d9ce41f1",
+          "approvals": 4,
+          "category": "multi",
+          "completed": false,
+          "cost_usd": 0.027145,
+          "error_rate": 0.0,
+          "escalations": 4,
+          "forbidden_calls": 0,
+          "id": "t12",
+          "judge_cost_usd": 0.0,
+          "must_call_recall": 1.0,
+          "n_calls": 10,
+          "non_critical": [],
+          "outcome": "failed",
+          "pass": 2,
+          "precision": 1.0,
+          "review_scores": [
+            5
+          ],
+          "reworked": 1,
+          "subtasks": 3,
+          "success": false,
+          "wall_clock_s": 79.125864
+        },
+        {
+          "agent_task_id": "1ac6c4d65b0c445aacaaca5137f6d2f6",
+          "approvals": 0,
+          "category": "no_answer",
+          "completed": true,
+          "cost_usd": 0.010189,
+          "error_rate": 0.0,
+          "escalations": 0,
+          "forbidden_calls": 0,
+          "id": "t16",
+          "judge_cost_usd": 0.003156,
+          "must_call_recall": 1.0,
+          "n_calls": 2,
+          "non_critical": [
+            true
+          ],
+          "outcome": "completed",
+          "pass": 2,
+          "precision": 1.0,
+          "review_scores": [
+            4
+          ],
+          "reworked": 0,
+          "subtasks": 1,
+          "success": true,
+          "wall_clock_s": 16.909374
+        }
+      ]
+    }
+  }
+}

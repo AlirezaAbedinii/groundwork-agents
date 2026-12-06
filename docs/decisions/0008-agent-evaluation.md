@@ -282,3 +282,23 @@ so, and the report keeps each grader apart.
   not a person, and can make the judge's mistakes, more so a model from the judge's
   provider. A model grader is given the same blind view as a person: the request, the
   criterion and the outputs it is about.
+
+## Addendum, 2026-12-06: the second published run
+
+The run of 2026-12-03 repeats the 13 dev tasks of the first published run twice, pass by
+pass, under the `cross` policy and scoring version 3, against the agent at `b056ad2`. Its
+report and records are in `eval/reports/agent-2026-12-03/`.
+
+- **What is published.** The 26 runs of the 13 dev tasks, scored with the first published
+  run as the baseline (`--baseline reports/agent-records.jsonl`). The run also covered the
+  held-out tasks; their results aren't published with this report.
+- **The judge's check.** Two model graders graded a blind sample of 30 of the run's
+  verdicts, stratified by category and the judge's verdict. Their grades of the 18
+  verdicts on these tasks are beside the records, in `model-grades.jsonl`, each naming
+  its model.
+- **Re-scored for $0.** `make eval-score` re-scores the run from its records, with the
+  baseline and the grades, byte for byte.
+- **Before and after under different rules.** The first run was scored under version 1
+  and this one under version 3, so part of a task's change can come from the rules. A task
+  that doesn't complete fails under every version, and 3 of the 7 tasks that failed before
+  and now pass in every run (t07, t08, t09) didn't complete in the first run.

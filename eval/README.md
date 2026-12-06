@@ -62,7 +62,38 @@ judge was too lenient: q019 rated 4 an answer that never says what plain
 In the other, the person's pass was the miss: s024's answer never gives the
 reference's reason. Each rater erred once.
 
-**Agent tasks** ([full report](reports/agent.md)), 13 tasks run under both reviewer
+**Agent tasks** ([full report](reports/agent-2026-12-03/agent.md)): the 13 dev tasks of
+the first run, each run twice, after the changes to the agent in ADRs
+[0015](../docs/decisions/0015-bounded-subtask-attempts.md) to
+[0020](../docs/decisions/0020-review-from-the-evidence.md) and to retrieval in
+[0021](../docs/decisions/0021-hybrid-reranks-with-gte.md); reviewer policy `cross`:
+
+| `cross` | first run (2026-10-14) | current (2026-12-03) |
+|---|---|---|
+| tasks passed | 1/13 | **8/13 in every run** [0.36, 0.82], 9/13 in at least one |
+| runs that completed | 7/13 | **24/26** |
+| required tool calls made | 0.795 | **1.000** |
+| calls to the task's tools (precision) | 0.652 | **1.000** |
+| tool-call error rate | 0.233 | **0.000** |
+| tool calls per task | 22.8 | **3.4** |
+| cost per task | $0.081 | **$0.024** |
+| wall-clock per task | 143 s | **36 s** |
+| escalations | 40 | **10** |
+
+No task that passed before fails now, and 7 that failed pass in every run (exact McNemar
+p 0.016; 0.008 for the second run's 8). The scoring rules changed between the runs
+(version 1 to 3, [ADR 0008](../docs/decisions/0008-agent-evaluation.md)), so part of a
+task's change can come from the rules. But 3 of the 7 (t07, t08, t09) didn't complete in
+the first run, and a task that doesn't complete fails under any rules.
+
+**The task judge against two graders**: two models from other providers than the judge,
+Gemini Neon 4 and GPT 6.2 Sol, graded the judge's 18 verdicts on these tasks from a blind
+sample, each seeing only what the judge saw. Each agrees with the judge on 17 of 18
+(κ 0.64), and they agree with each other on all 18. The one difference is a non-critical
+criterion the judge failed and both graders passed. They are models, not a person.
+
+**The first agent run** ([full report](reports/agent.md)), 2026-10-14: the same 13 tasks
+run under both reviewer
 policies (`REVIEWER_PROVIDER`): `cross` puts the reviewer on another provider than
 the specialists (`claude-sonnet-5` reviewing OpenAI output), `same` keeps it on theirs
 (`gpt-4o`):

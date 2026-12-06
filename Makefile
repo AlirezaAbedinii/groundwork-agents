@@ -71,6 +71,11 @@ eval-score: ## Re-score the published evaluation from its committed records ($0,
 	@cd eval && if [ -f reports/agent-records.jsonl ]; then \
 		$(EVAL_PYTHON) -m agent_eval score --records reports/agent-records.jsonl; \
 	else echo "no published agent records yet (eval/reports/agent-records.jsonl)"; fi
+	@cd eval && for run in reports/agent-2026-12-03; do \
+		if [ -f $$run/agent-records.jsonl ]; then \
+			$(EVAL_PYTHON) -m agent_eval score --records $$run/agent-records.jsonl \
+				--baseline reports/agent-records.jsonl --grades $$run/model-grades.jsonl; fi; \
+	done
 
 # Needs the agent API at AGENT_URL in inline mode with MOCK_LLM=1, a migrated and seeded
 # database, and MCP_RAG_URL pointing at the RAG stack's MCP server (see eval/README.md).
