@@ -1,0 +1,62 @@
+# The review queue's and trace explorer's theme (ADR 0022): print inks on warm paper, light
+# only. Streamlit reads this file from the script's own folder (ui/.streamlit), wherever
+# `streamlit run` starts, so both apps share it.
+
+[server]
+# Serves ui/static/ at app/static/, for the bundled serif below.
+enableStaticServing = true
+
+[client]
+# No Deploy button.
+toolbarMode = "viewer"
+
+[theme]
+base = "light"
+primaryColor = "#C2502F"
+backgroundColor = "#F5F0E6"
+secondaryBackgroundColor = "#ECE5D6"
+textColor = "#1E1B16"
+linkColor = "#C2502F"
+borderColor = "#D8CEBB"
+dataframeBorderColor = "#D8CEBB"
+showWidgetBorder = true
+baseRadius = "small"
+buttonRadius = "small"
+# Streamlit's own colours, mapped to the inks: no blue, violet or teal anywhere.
+redColor = "#C2502F"
+orangeColor = "#C4912F"
+yellowColor = "#C4912F"
+greenColor = "#7D8C5B"
+blueColor = "#5B7186"
+violetColor = "#5B7186"
+grayColor = "#6B6457"
+chartCategoricalColors = ["#C2502F", "#5B7186", "#7D8C5B", "#C4912F", "#6B6457"]
+
+# Source Serif 4 (SIL Open Font License, static/fonts/OFL.md) for answers, notes and
+# memos. The chrome stays in Streamlit's sans; data in its mono.
+[[theme.fontFaces]]
+family = "Source Serif 4"
+url = "app/static/fonts/SourceSerif4-Regular.ttf.woff2"
+weight = "400"
+style = "normal"
+
+[[theme.fontFaces]]
+family = "Source Serif 4"
+url = "app/static/fonts/SourceSerif4-It.ttf.woff2"
+weight = "400"
+style = "italic"
+
+[[theme.fontFaces]]
+family = "Source Serif 4"
+url = "app/static/fonts/SourceSerif4-Semibold.ttf.woff2"
+weight = "600"
+style = "normal"
+
+[[theme.fontFaces]]
+family = "Source Serif 4"
+url = "app/static/fonts/SourceSerif4-SemiboldIt.ttf.woff2"
+weight = "600"
+style = "italic"
+
+[theme.sidebar]
+backgroundColor = "#ECE5D6"
